@@ -6106,3 +6106,11 @@ the Pienza curved hocker, an octagon with three pieces too short for a vent: the
 `test_a_side_never_chains_round_an_angled_cover`,
 `test_a_cover_in_two_halves_knows_which_way_its_piece_runs`,
 `test_a_short_end_piece_beside_a_vent_is_a_note_not_a_fault`.
+
+## ADR-156 — opentelemetry-api 1.45.2: one MCP message could freeze the studio (16 Nov 2026)
+
+**Context.** The weekly check (16 Nov) found GHSA-mf5v-w3w3-f6cg (CVE-2026-126360) in opentelemetry-api 1.45.1, pulled in by mcp 2.3.0. mcp's lowlevel server runs `OpenTelemetryMiddleware` by default, which extracts a trace context from `params._meta` of every inbound MCP message, without a login. The regex took quadratic time on a long run of spaces: 20,000 spaces cost 2.4 s, and the 2 MiB body allows far more. It runs on the event loop of the single `cover-web` process, so one anonymous request to the live `/mcp` (on since ADR-145/#110) could stall the studio, the shop and the login.
+
+**Decision.** opentelemetry-api 1.45.2 (it refuses a traceparent over 512 characters). mcp needs only >=1.28.0, so no other change.
+
+**Consequences.** Test `test_a_crafted_traceparent_does_not_stall_the_mcp_server`. The weekly round checks advisories for the live, internet-facing parts first and fixes urgent ones the same day.

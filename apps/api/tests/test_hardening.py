@@ -496,3 +496,18 @@ def test_an_xlsx_that_unpacks_to_too_much_is_refused_before_it_is_opened(
     monkeypatch.setattr(Registry, "resolve", lambda self, **k: Small())
     with pytest.raises(products_sheet.SheetError, match="unpacks to too much"):
         products_sheet.read_sheets("prices.xlsx", data)
+
+
+def test_a_crafted_traceparent_does_not_stall_the_mcp_server() -> None:
+    """mcp's OpenTelemetryMiddleware reads `params._meta.traceparent` on every anonymous MCP
+    message; opentelemetry-api 1.45.1 took quadratic time on spaces (GHSA-mf5v-w3w3-f6cg), so one
+    request could freeze the whole cover-web process (ADR-156)."""
+    import time
+
+    from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+    # a valid prefix, so the regex reaches the spaces (Codex: a bare "00-" + spaces stops early)
+    evil = "00-" + "1" * 32 + "-" + "2" * 16 + "-01-" + " " * 20000 + "\n-0"
+    start = time.perf_counter()
+    TraceContextTextMapPropagator().extract({"traceparent": evil})
+    assert time.perf_counter() - start < 0.5
