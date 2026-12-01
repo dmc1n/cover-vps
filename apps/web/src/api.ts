@@ -1034,7 +1034,13 @@ export interface PriceSet {
   exchange: { idr_per_eur: number; date: string; note: string };
   fabrics: Fabric[];
   components: Component[];
-  labour: { rate: number; currency: Currency; operations: Operation[] };
+  labour: {
+    /** in the cost price, or the minutes as information only (ADR-158); absent: in it */
+    in_cost?: boolean;
+    rate: number;
+    currency: Currency;
+    operations: Operation[];
+  };
   channels: Record<ChannelKey, Channel>;
   /** fields the owner confirmed at their documented value (no longer "placeholder") */
   confirmed?: string[];
@@ -1122,6 +1128,7 @@ export interface Costing {
   components_eur: number;
   labour_eur: number;
   labour_minutes: number;
+  labour_in_cost?: boolean;
   cost_eur: number;
   cost_idr: number;
   channels: Record<string, ChannelPrice>;

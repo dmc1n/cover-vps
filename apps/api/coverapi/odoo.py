@@ -96,11 +96,15 @@ def records(ps: dict[str, Any], covers: dict[str, dict[str, Any]]) -> dict[str, 
             }
         )
     lab = ps["labour"]
+    in_cost = bool(lab.get("in_cost", True))
+    # the operations' times are kept for planning; a price set without labour in the cost price
+    # (ADR-158) gives the workshop no hourly cost, so Odoo's cost price stays the BOM's
+    timed = {**ps, "labour": {**lab, "in_cost": True}}
     out["mrp.workcenter"].append(
         {
             "external_id": _xid("workshop"),
             "name": "Cover workshop",
-            "costs_hour": lab["rate"],
+            "costs_hour": lab["rate"] if in_cost else 0,
             "currency_id": lab["currency"],
         }
     )
@@ -134,7 +138,7 @@ def records(ps: dict[str, Any], covers: dict[str, dict[str, Any]]) -> dict[str, 
                 "workcenter_id": _xid("workshop"),
                 "time_cycle_manual": round(x["qty"] * 60, 2),
             }  # noqa: PLR2004 - hours to minutes
-            for x in c["lines"]
+            for x in costing.costing(f, timed, mid)["lines"]
             if x["section"] == "labour"
         ]
         out["mrp.bom"].append(

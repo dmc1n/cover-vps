@@ -149,6 +149,8 @@ def default_price_set(params: EffectiveParams) -> dict[str, Any]:
             },
         ],
         "labour": {
+            # in the cost price, or the minutes as information only (owner, 1 Dec 2026, ADR-158)
+            "in_cost": bool(params["quote.labour_in_cost"]),
             "rate": _p(params, "quote.labour_eur_per_hour"),
             "currency": "EUR",
             "operations": [
@@ -335,6 +337,8 @@ def validate(ps: Any) -> list[str]:
             errs.append(f"fabric {name}: waste between 0 and 100 %")
     lab = ps.get("labour") or {}
     money("labour rate", lab.get("rate"), lab.get("currency"))
+    if not isinstance(lab.get("in_cost", True), bool):
+        errs.append("labour: in the cost price, yes or no")
     for kind, rows in (
         ("component", ps.get("components") or []),
         ("operation", lab.get("operations") or []),
@@ -586,6 +590,8 @@ def costing(
                 )
             )
     lab = ps["labour"]
+    # a set from before ADR-158 has no switch: it counted labour, and keeps doing so
+    labour_in_cost = bool(lab.get("in_cost", True))
     minutes = 0.0
     for op in lab["operations"]:
         n = q[op["per"]]
@@ -593,6 +599,8 @@ def costing(
             continue
         m = n * float(op["minutes"])
         minutes += m
+        if not labour_in_cost:
+            continue  # the minutes stay as information (the workshop's planning)
         lines.append(
             _line(
                 "labour",
@@ -670,6 +678,7 @@ def costing(
         "components_eur": sums["component"],
         "labour_eur": sums["labour"],
         "labour_minutes": round(minutes, 1),
+        "labour_in_cost": labour_in_cost,
         "cost_eur": cost,
         "cost_idr": round(to_idr(cost, ps)),
         "channels": channels,

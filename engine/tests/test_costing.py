@@ -68,6 +68,7 @@ def price_set() -> dict[str, Any]:
             ],
             "EUR",
         )
+    ps["labour"]["in_cost"] = True  # the labour maths below; ADR-158 has it off by default
     ps["labour"]["rate"], ps["labour"]["currency"] = 600000.0, "IDR"  # = 40 EUR an hour
     minutes = {"cut_setup": 10, "piece": 6, "seam": 3, "vent": 10, "hem": 2, "pack": 9}
     for op in ps["labour"]["operations"]:
@@ -102,6 +103,25 @@ def price_set() -> dict[str, Any]:
     )
     assert costing.validate(ps) == []
     return ps
+
+
+def test_a_price_is_a_markup_on_the_materials_by_default(model: Path) -> None:
+    """ADR-158 (owner, 1 Dec 2026): the cost price is the cover's BOM, fabric and components;
+    labour's minutes are counted as information, never priced. A set from before the switch
+    keeps counting labour."""
+    assert costing.default_price_set(PARAMS)["labour"]["in_cost"] is False
+    f = costing.model_facts(model, PARAMS)
+    ps = price_set()
+    ps["labour"]["in_cost"] = False
+    c = costing.costing(f, ps, "test-model")
+    assert {x["section"] for x in c["lines"]} == {"fabric", "component"}
+    assert c["labour_eur"] == 0 and c["labour_minutes"] == 80 and c["labour_in_cost"] is False
+    assert c["cost_eur"] == pytest.approx(88.0 + 15.0 + 6.25)
+    old = copy.deepcopy(ps)
+    del old["labour"]["in_cost"]
+    assert costing.costing(f, old, "test-model")["labour_eur"] == pytest.approx(53.34)
+    ps["labour"]["in_cost"] = "no"
+    assert "labour: in the cost price, yes or no" in costing.validate(ps)
 
 
 def test_the_facts_come_from_the_cut_pieces(model: Path) -> None:

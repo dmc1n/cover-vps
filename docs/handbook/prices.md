@@ -24,8 +24,12 @@ numbers asks first.
 
 ## How a price is made
 
-1. **Cost price** = fabric + components + labour (*Costs*), counted for each cover from its own
-   cut pieces: metres in its cut plan, its pieces, seams, hem and vents.
+1. **Cost price** = the cover's **BOM**: fabric + components (*Costs*), counted for each cover
+   from its own cut pieces: metres in its cut plan, its vents, cord and pieces. We price with a
+   markup on the materials (ADR-158), so labour is not in it: the minutes per operation are
+   counted and shown as information. *Costs → Labour → Labour in the cost price* adds them
+   (minutes × hourly rate) when switched on; a price set published before 1 Dec 2026 still has
+   labour in until you publish one with the switch off.
 2. **Landed cost** = cost price + shipping + import duties + packaging (*Price rules*).
 3. **Price ex VAT** = landed cost × the channel's markup (or ÷ its margin).
 4. **Shown price** = + VAT for consumers, rounded up (.95, whole euros, ...). A fixed price wins,

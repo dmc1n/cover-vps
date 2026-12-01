@@ -504,7 +504,7 @@ export function CoverPrice({ id }: { id: string; model?: ModelDetail }) {
           <div className="row">
             <h3>
               <Icon name="costs" />
-              Cost
+              BOM and cost price
             </h3>
             <span className="spacer" />
             {dc && (

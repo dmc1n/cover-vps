@@ -324,7 +324,9 @@ quote:                           # the webshop configurator's proposal and price
   fabric_name: "Sunbrella Coverlast"  # the default fabric's name in the price set
   fabric_eur_per_m: 24.5         # to confirm: Coverlast purchase price per metre of roll (152 cm)
   waste_pct: 12.5                # to confirm: cutting waste beyond the simple row layout
-  labour_eur_per_hour: 42.5      # to confirm: sewing and cutting, per hour
+  labour_in_cost: false          # owner (1 Dec 2026, ADR-158): a price is a markup on the materials (the
+                                 # cover's BOM: fabric and components); labour's minutes are information only
+  labour_eur_per_hour: 42.5      # to confirm: sewing and cutting, per hour (only when labour_in_cost)
   minutes_cut_setup: 12.5        # to confirm: per cover, setting up the cutting table
   minutes_pack: 6.5              # to confirm: per cover, folding and packing
   minutes_per_hem_m: 1.75        # to confirm: per metre of hem with its cord channel

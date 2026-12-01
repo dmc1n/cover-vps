@@ -733,9 +733,10 @@ function Materials(ctx: Ctx) {
           <p>
             For each cover the program takes the metres from its own cut plan
             and counts its vents, cord and pieces, so: fabric metres × price per
-            metre + components × how many the cover has. Together with{" "}
-            <i>Labour</i> (below) this is the <b>cost price</b>;{" "}
-            <i>Price rules</i> turns it into the shop price.
+            metre + components × how many the cover has: the cover's <b>BOM</b>.
+            That is the <b>cost price</b> (plus <i>Labour</i> below only when it
+            is switched on there); <i>Price rules</i> turns it into the shop
+            price with the markup.
           </p>
         </Info>
       </Intro>
@@ -1054,8 +1055,10 @@ function Materials(ctx: Ctx) {
             <p>
               {cst.name} ({facts(cst)}): components{" "}
               <b>{eur(cst.components_eur)}</b>, fabric {eur(cst.fabric_eur)},
-              labour {eur(cst.labour_eur)} = cost price{" "}
-              <b>{eur(cst.cost_eur)}</b>.
+              {cst.labour_in_cost !== false && (
+                <>labour {eur(cst.labour_eur)} </>
+              )}
+              = cost price <b>{eur(cst.cost_eur)}</b>.
             </p>
           )}
         </Example>
@@ -1075,11 +1078,12 @@ function Labour(ctx: Ctx) {
       <Intro>
         <Info label="About this part">
           <p>
-            <b>The workshop's time.</b> Fill in the hourly rate first, then the
-            minutes of each operation. The program counts every operation for
+            <b>The workshop's time.</b> The program counts every operation for
             each cover from its own cut pieces (how many pieces, metres of seam,
-            vents, metres of hem) and adds it to the <b>cost price</b>: total
-            minutes ÷ 60 × hourly rate.
+            vents, metres of hem). We price with a markup on the materials, so
+            by default the minutes are <b>information only</b> (planning, Odoo's
+            routing). Switch on <i>Labour in the cost price</i> to add total
+            minutes ÷ 60 × hourly rate to the <b>cost price</b>.
           </p>
           <p>
             Tip: time one real cover in the workshop and compare it with the
@@ -1088,6 +1092,22 @@ function Labour(ctx: Ctx) {
         </Info>
       </Intro>
       <section className="card">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={lab.in_cost !== false}
+            disabled={!edit}
+            onChange={(e) =>
+              update((d) => void (d.labour.in_cost = e.target.checked))
+            }
+          />{" "}
+          Labour in the cost price
+        </label>
+        <p className="help">
+          {lab.in_cost !== false
+            ? "On: the minutes below × the hourly rate are part of every cover's cost price, and the markup comes on top."
+            : "Off (how we price): the cost price is the materials alone, the BOM; the minutes below are kept as information."}
+        </p>
         <div className="fields">
           <Field
             label="Hourly rate (EUR or IDR per hour)"
@@ -1243,10 +1263,21 @@ function Labour(ctx: Ctx) {
             <p>
               With these numbers {cst.name} ({facts(cst)}) takes{" "}
               <b>{Math.round(cst.labour_minutes)} min</b> ={" "}
-              {num(cst.labour_minutes / 60, 2)} h ×{" "}
-              {money(lab.rate, lab.currency)} = <b>{eur(cst.labour_eur)}</b>{" "}
-              <span className="muted">({idr(cst.labour_eur * rate)})</span> of a
-              cost price of {eur(cst.cost_eur)}.
+              {num(cst.labour_minutes / 60, 2)} h
+              {cst.labour_in_cost === false ? (
+                <>
+                  , not in its cost price of {eur(cst.cost_eur)} (materials
+                  only).
+                </>
+              ) : (
+                <>
+                  {" "}
+                  × {money(lab.rate, lab.currency)} ={" "}
+                  <b>{eur(cst.labour_eur)}</b>{" "}
+                  <span className="muted">({idr(cst.labour_eur * rate)})</span>{" "}
+                  of a cost price of {eur(cst.cost_eur)}.
+                </>
+              )}
             </p>
           )}
         </Example>
@@ -2056,7 +2087,10 @@ function CostingView({
         <Explain title="What the lines mean">
           <dl className="terms">
             <dt>Cost price</dt>
-            <dd>Fabric + components + labour: what it costs to make.</dd>
+            <dd>
+              Fabric + components (the BOM), + labour only when it is switched
+              on: what it costs to make.
+            </dd>
             <dt>Landed cost</dt>
             <dd>
               Cost price + the channel's shipping, duties and packaging: what it
@@ -2237,9 +2271,11 @@ export function CostingSheet({ c, qs }: { c: Costing; qs: string }) {
             <td colSpan={2}>
               Cost price{" "}
               <span className="muted">
-                (fabric {eur(c.fabric_eur)} · components {eur(c.components_eur)}{" "}
-                · labour {eur(c.labour_eur)}, {Math.round(c.labour_minutes)}{" "}
-                min)
+                (fabric {eur(c.fabric_eur)} · components {eur(c.components_eur)}
+                {c.labour_in_cost === false
+                  ? `; ${Math.round(c.labour_minutes)} min of work, not priced`
+                  : ` · labour ${eur(c.labour_eur)}, ${Math.round(c.labour_minutes)} min`}
+                )
               </span>
             </td>
             <td />
