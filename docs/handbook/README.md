@@ -59,7 +59,9 @@ The studio's buttons stay English (owner question #91, ADR-128).
 - **The cover's page and its seven tabs** (3D · Pieces · Seams · Adjust · Compare · History ·
   Files): [web-app.md — A cover's page](web-app.md#a-covers-page)
 - **The Desk's approval and stamped PDFs:**
-  [admin.md — Approving at the Desk](admin.md#approving-at-the-desk-adr-128)
+  [admin.md — Approving at the Desk](admin.md#approving-at-the-desk-adr-128); every approved
+  cover as a check on program changes:
+  [admin.md — Approved covers as a safety net](admin.md#approved-covers-as-a-safety-net-adr-161)
 - **3D:** the drape and the water on it:
   [web-app.md — The drape simulation](web-app.md#the-drape-simulation-3d-view); measuring:
   [measuring.md](measuring.md)

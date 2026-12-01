@@ -468,6 +468,25 @@ desk:                            # the drawing desk: people approve covers, AI o
   preview_max_mb: 60             # a cut.dxf larger than this is not drawn in the browser (download it)
   preview_cache_keep: 400        # drawn cutting files kept in <data>/cutview-cache, the oldest go first
 
+regression:                      # every Desk-approved cover is a regression reference (ADR-161): the
+                                 # current engine re-run on a staging copy must give the approved numbers
+                                 # (scripts/regression_check.py; snapshots in <data>/regression/)
+  size_mm: 1.0                   # a piece's or an opening's size (W x H) moved more than this: changed
+                                 # (as `cover diff`)
+  edge_mm: 1.0                   # an edge (seam, hem, opening) longer or shorter than this: changed
+  seam_mm: 1.0                   # a seam's length on either side moved more than this: changed
+  area_m2: 0.01                  # a piece's area moved more than this: changed
+  vent_mm: 5.0                   # a vent opening's centre on its piece moved more than this (the fit
+                                 # tolerance)
+  roll_mm: 20.0                  # the roll length moved more than this (the nest; a fabric's usable
+                                 # width changes it, ADR-159)
+  sample: 10                     # regression_check.py --sample without a number: this many approved
+                                 # covers, chosen at random (release.sh with RELEASE_REGRESSION=1)
+  jobs: 4                        # covers re-run at the same time (each a process of its own)
+  steps: "flatten,export"        # the steps re-run with --force; hull and cut are not: a drawing cover's
+                                 # panels come from its staging build (given_build, fewer_build), which
+                                 # `cover cut` does not repeat
+
 questions:                       # questions for the owner and the workshop, answered at the Desk (ADR-109)
   owners: "rick"                 # who marks an answer final and a question processed (owner, 9 Oct 2026);
                                  # matched on the user name only (ADR-123). Who answers: desk.approvers by default

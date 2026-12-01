@@ -117,6 +117,10 @@ bij elke wissel dezelfde.
 - Terug naar een bepaalde versie: `scripts/rollback.sh v1.0.0`; welke er zijn:
   `scripts/rollback.sh --list`.
 - Welke versie live is: Settings → System ("Release (live)"), met de laatste wissels.
+- Eerst de goedgekeurde hoezen nalopen (ADR-161, nu nog uit): `RELEASE_REGRESSION=1
+  scripts/release.sh v1.2.3 "..."` maakt een steekproef (`RELEASE_REGRESSION_SAMPLE=N`) van de
+  goedgekeurde hoezen opnieuw op een kopie en weigert de versie als er iets onverklaard
+  veranderde; zie [admin.md — Approved covers as a safety net](admin.md#approved-covers-as-a-safety-net-adr-161).
 
 ## Jobs after a restart (ADR-129)
 

@@ -121,6 +121,16 @@ cd "$REPO"
 [ ! -e "$RELEASES/$ver" ] || die "$RELEASES/$ver exists already"
 
 make test
+# optional (ADR-161, off by default for now): a sample of the Desk-approved covers re-made with this
+# engine on a staging copy; an unexplained change refuses the release. RELEASE_REGRESSION_SAMPLE=N
+# chooses how many (default regression.sample). Report: out/regression/report.txt
+if [ "${RELEASE_REGRESSION:-0}" = 1 ]; then
+  regression_args=(--sample)
+  [ -z "${RELEASE_REGRESSION_SAMPLE:-}" ] || regression_args+=("$RELEASE_REGRESSION_SAMPLE")
+  COVER_DATA_DIR=${COVER_DATA_DIR:-$HOME/cover-data} \
+    uv run python scripts/regression_check.py "${regression_args[@]}" ||
+    die "approved covers changed or failed (out/regression/report.txt): fix the engine, or a person accepts the change (regression_check.py --accept MODEL --by NAME --why TEXT)"
+fi
 git tag -a "$ver" -m "$note"
 git push origin main "$ver"
 

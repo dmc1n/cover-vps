@@ -82,6 +82,41 @@ and **Approved cutting list** from that approval card. When a change invalidates
 approval, these downloads disappear and the cutting-table DXF waits for approval again.
 See [desk.md](desk.md).
 
+## Approved covers as a safety net (ADR-161)
+
+Every cover approved at the Desk is also a reference for the program itself. At the moment of
+approval the studio writes down the cover's numbers: every piece's size, area and edge lengths,
+the seams' lengths, where the air vents sit on their pieces and how many metres of roll the cover
+takes. Not the shapes themselves, only the numbers. They are kept with the data, in
+`regression/<cover>.json` (never in the public code).
+
+When the program changes, we can make the approved covers again with the new program, on a copy
+and never on the real covers, and compare the numbers:
+
+- **Same**: nothing moved more than the tolerances (`regression.*` in config/defaults.yaml: 1 mm for
+  sizes, edges and seams, 5 mm for a vent's place, 2 cm of roll). The cut file's bytes may still
+  differ (a label or setting name inside it changed).
+- **Changed**: the list says which piece and how (`top: 1800 x 920 -> 1805 x 920 mm`,
+  `skirt-front: 1 -> 2 opening(s)`, `roll 7.77 -> 8.10 m`), and which settings differ.
+- **Failed**: the new program could not make the cover at all.
+
+The approved cover itself is not touched: its cutting file stays the one the Desk approved. A
+change is a question for a person: is it a mistake in the new program (then it is fixed), or an
+improvement we want (then that person accepts it, which records who and why):
+
+    COVER_DATA_DIR=~/cover-data uv run python scripts/regression_check.py --sample 10
+    COVER_DATA_DIR=~/cover-data uv run python scripts/regression_check.py --all
+    COVER_DATA_DIR=~/cover-data uv run python scripts/regression_check.py \
+        --accept drawing-s2 --by Rick --why "vents 2 cm lower, as agreed on 3 Dec"
+
+`--accept` asks you to type the cover's name; it is a person's decision. The report is in
+`out/regression/report.txt` (and `.json`). Ten covers take about a minute; all approved covers
+about a quarter of an hour. Covers approved before this existed got their reference with
+`scripts/regression_snapshot.py --apply` (once; it never changes a cover).
+
+A release can run the sample check first and refuse to go live on an unexplained change:
+`RELEASE_REGRESSION=1 scripts/release.sh v1.2.3 "..."`. It is off by default for now (ADR-161).
+
 ## Settings
 
 **Settings** in the top bar (admins only, `#/settings/<tab>`): one page with vertical tabs in
