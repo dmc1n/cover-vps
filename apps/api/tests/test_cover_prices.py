@@ -253,3 +253,30 @@ def test_the_cover_names_the_drafts_vat_unit(app: Any) -> None:  # noqa: F811
     ch = a.get(f"/api/prices/cover/{MODEL}").json()["channels"]["b2c"]
     assert ch["show_vat"] is True and ch["draft_show_vat"] is False
     assert ch["draft_vat_pct"] == doc["channels"]["b2c"]["vat_pct"]
+
+
+def test_a_covers_fabric_is_chosen_on_its_page_into_the_draft(app: Any) -> None:  # noqa: F811
+    """ADR-159: the cover's fabric dropdown writes `cover_fabrics.<model>` into the draft; its
+    costing uses that fabric; an unknown fabric is refused; null takes the first again."""
+    admin = login(app, "rick")
+    doc = json.loads(json.dumps(admin.get("/api/prices").json()["current"]))
+    narrow = {**doc["fabrics"][0], "code": "orc", "name": "Orchestra", "price": 99.0,
+              "roll_width_mm": 1200.0, "usable_width_mm": 1180.0}  # fmt: skip
+    doc["fabrics"].append(narrow)
+    assert admin.put("/api/prices/draft", json={"data": doc}).status_code == 200
+    c = admin.get(f"/api/prices/cover/{MODEL}").json()
+    assert [f["code"] for f in c["fabrics"]][-1] == "orc" and c["fabric_draft"] is None
+    assert admin.put("/api/prices/draft/fabric",
+                     json={"model": MODEL, "fabric": "nope"}).status_code == 400  # fmt: skip
+    r = admin.put("/api/prices/draft/fabric", json={"model": MODEL, "fabric": "orc"})
+    assert r.status_code == 200 and r.json()["errors"] == []
+    c = admin.get(f"/api/prices/cover/{MODEL}").json()
+    assert c["fabric_draft"] == "orc" and c["fabric_live"] is None
+    assert c["costing_draft"]["fabric"]["code"] == "orc"
+    assert c["costing"]["fabric"]["code"] != "orc"  # live is untouched
+    assert c["draft"]["other"] is True
+    admin.put("/api/prices/draft/fabric", json={"model": MODEL, "fabric": None})
+    assert MODEL not in admin.get("/api/prices").json()["draft"]["data"]["cover_fabrics"]
+    editor = login(app, "eddy")
+    body = {"model": MODEL, "fabric": "orc"}
+    assert editor.put("/api/prices/draft/fabric", json=body).status_code == 403

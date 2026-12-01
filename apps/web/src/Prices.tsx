@@ -817,6 +817,18 @@ function Materials(ctx: Ctx) {
                 mm
               </Field>
               <Field
+                label="Usable width (mm)"
+                help="Across the roll for pieces, without the selvedges. Metres are scaled from the cut plan's usable width to this, and a cover with a wider piece gets a warning. Example: 1450 on a 152 cm roll."
+              >
+                <Num
+                  value={f.usable_width_mm ?? f.roll_width_mm}
+                  edit={edit}
+                  label="usable width"
+                  onChange={(v) => set((x) => void (x.usable_width_mm = v))}
+                />{" "}
+                mm
+              </Field>
+              <Field
                 label="Name / quality"
                 help="As the supplier calls it; printed on every costing. Example: Sunbrella Coverlast."
               >

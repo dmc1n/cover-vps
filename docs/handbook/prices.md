@@ -74,6 +74,10 @@ numbers asks first.
 
 ## A cover's Price & shop tab
 
+- **Fabric** (above the BOM): which fabric this cover is costed with, from the fabrics on
+  *Costs* (ADR-159). An admin's choice goes into the draft, like a fixed price. The metres come
+  from the cover's own cut plan, scaled to the fabric's usable width; a piece wider than that
+  width shows a warning (on that fabric the cover would need extra seams).
 - **Prices**: per channel the live price (B2C incl. VAT, B2B ex VAT, the other one small
   under it), *fixed price* or *calculated* (with the rule), the margin, and, when there is a
   draft, its price in the draft. An admin types a fixed price and clicks **Save** (save in draft), or

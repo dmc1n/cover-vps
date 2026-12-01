@@ -245,6 +245,15 @@ def install(app: FastAPI, auth: Any, store: Any, facts: Any, draft: Any) -> None
                 for ch, dch in [(live["channels"].get(k) or {},
                                  (dr["data"]["channels"].get(k) or {}) if dr else {})]
             },
+            # the fabric chosen for this cover (ADR-159): the list from the draft when there is
+            # one (a choice goes into the draft), live and draft choice
+            "fabrics": [
+                {"code": x["code"], "name": x["name"], "roll_width_mm": x["roll_width_mm"],
+                 "usable_width_mm": x.get("usable_width_mm") or x["roll_width_mm"]}
+                for x in (dr["data"] if dr else live).get("fabrics") or []
+            ],
+            "fabric_live": (live.get("cover_fabrics") or {}).get(model_id),
+            "fabric_draft": (dr["data"].get("cover_fabrics") or {}).get(model_id) if dr else None,
             "costing": None,
             "costing_draft": None,
         }  # fmt: skip

@@ -135,6 +135,40 @@ def test_the_cost_price_is_the_bom_plus_a_markup_on_materials(model: Path) -> No
     assert "labour: in the cost price, yes or no" in costing.validate(ps)
 
 
+def test_a_cover_is_costed_with_its_chosen_fabric_and_roll(model: Path) -> None:
+    """ADR-159: a cover's fabric from `cover_fabrics`; its metres scaled from the plan's usable
+    width to the fabric's; a piece wider than the fabric's usable width is a warning."""
+    f = costing.model_facts(model, PARAMS)
+    ps = price_set()
+    plain = costing.costing(f, ps, "test-model")
+    assert plain["warnings"] == [] and plain["fabric"]["code"] == "acryl"
+    narrow = {**ps["fabrics"][0], "code": "orc", "name": "Orchestra", "roll_width_mm": 1200.0,
+              "usable_width_mm": 1000.0}  # fmt: skip
+    ps["fabrics"].append(narrow)
+    ps["cover_fabrics"] = {"test-model": "orc"}
+    assert costing.validate(ps) == []
+    c = costing.costing(f, ps, "test-model")
+    assert c["fabric"]["code"] == "orc"
+    scale = float(PARAMS["roll.usable_width_mm"]) / 1000.0
+    assert c["lines"][0]["qty"] == pytest.approx(4.0 * scale * 1.1, abs=0.001)
+    f2 = {**f, "widest_mm": 1100.0}
+    assert (
+        "more than Orchestra's usable 1000 mm"
+        in costing.costing(f2, ps, "test-model")["warnings"][0]
+    )
+    assert costing.costing(f2, ps, "other-cover")["fabric"]["code"] == "acryl"
+    ps["cover_fabrics"] = {"test-model": "silk"}
+    assert any("silk" in e for e in costing.validate(ps))
+
+
+def test_a_pieces_width_across_the_roll_is_its_narrowest() -> None:
+    square = [[0, 0], [2000, 0], [2000, 1000], [0, 1000]]
+    assert costing._narrowest(square) == pytest.approx(1000.0)
+    turned = [[0, 0], [1000, 1000], [900, 1100], [-100, 100]]  # a strip at 45 degrees
+    assert costing._narrowest(turned) == pytest.approx(141.42, abs=0.01)
+    assert costing._narrowest([]) == 0.0
+
+
 def test_the_facts_come_from_the_cut_pieces(model: Path) -> None:
     f = costing.model_facts(model, PARAMS)
     assert f["piece"] == 3 and f["pieces_total"] == 9

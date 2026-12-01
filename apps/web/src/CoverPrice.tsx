@@ -527,6 +527,21 @@ export function CoverPrice({ id }: { id: string; model?: ModelDetail }) {
           {c.costing_draft_error && (
             <p className="error">{c.costing_draft_error}</p>
           )}
+          {c.fabrics && c.fabrics.length > 0 && (
+            <FabricChoice
+              c={c}
+              id={id}
+              edit={edit}
+              busy={busy}
+              run={run}
+              load={load}
+            />
+          )}
+          {(sheet.warnings ?? []).map((w) => (
+            <p key={w} className="warn" data-testid="cover-fabric-warning">
+              {w}
+            </p>
+          ))}
           <CostingSheet
             c={{ ...sheet, name: live?.name ?? id, model: id }}
             qs={qs}
@@ -573,6 +588,68 @@ export function CoverPrice({ id }: { id: string; model?: ModelDetail }) {
         </section>
       )}
       {c.orders !== undefined && <OrdersPart c={c} />}
+    </div>
+  );
+}
+
+/** The fabric this cover is costed with (ADR-159): a choice goes into the draft, as a fixed
+ * price does; the live choice beside it. */
+function FabricChoice({
+  c,
+  id,
+  edit,
+  busy,
+  run,
+  load,
+}: {
+  c: CoverPrices;
+  id: string;
+  edit: boolean;
+  busy: boolean;
+  run: (what: () => Promise<string | void>) => Promise<void>;
+  load: () => void;
+}) {
+  const fabrics = c.fabrics ?? [];
+  const first = fabrics[0]?.code ?? "";
+  const name = (code: string | null | undefined) =>
+    fabrics.find((f) => f.code === (code || first))?.name ?? code ?? "";
+  const current = (c.draft ? c.fabric_draft : c.fabric_live) || first;
+  return (
+    <div className="row fabric-choice" data-testid="cover-fabric">
+      <label htmlFor="cover-fabric">Fabric</label>
+      {edit ? (
+        <select
+          id="cover-fabric"
+          value={current}
+          disabled={busy}
+          onChange={(e) => {
+            const code = e.target.value;
+            void run(async () => {
+              const r = await prices.setFabric(
+                id,
+                code === first ? null : code,
+                c.revision,
+              );
+              load();
+              return r.errors.length
+                ? "Saved in the draft, but the draft has errors: " +
+                    r.errors.join("; ")
+                : `${name(code)} saved in the draft for this cover — not live until it is published.`;
+            });
+          }}
+        >
+          {fabrics.map((f) => (
+            <option key={f.code} value={f.code}>
+              {f.name} ({Math.round(f.roll_width_mm / 10)} cm)
+            </option>
+          ))}
+        </select>
+      ) : (
+        <b>{name(current)}</b>
+      )}
+      {c.draft && (c.fabric_draft || first) !== (c.fabric_live || first) && (
+        <span className="muted">live: {name(c.fabric_live)}</span>
+      )}
     </div>
   );
 }

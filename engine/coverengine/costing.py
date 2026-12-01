@@ -32,6 +32,9 @@ import math
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+from scipy.spatial import ConvexHull, QhullError
+
 from coverengine.params import EffectiveParams
 
 FORMAT_VERSION = 1
@@ -108,6 +111,7 @@ def default_price_set(params: EffectiveParams) -> dict[str, Any]:
                 "price": _p(params, "quote.fabric_eur_per_m"),
                 "currency": "EUR",
                 "roll_width_mm": _p(params, "roll.width_mm"),
+                "usable_width_mm": _p(params, "roll.usable_width_mm"),
                 "waste_pct": _p(params, "quote.waste_pct"),
             }
         ],
@@ -338,6 +342,15 @@ def validate(ps: Any) -> list[str]:
             errs.append(f"fabric {name}: roll width in mm")
         if not _num(f.get("waste_pct")) or not 0 <= f["waste_pct"] < PERCENT:
             errs.append(f"fabric {name}: waste between 0 and 100 %")
+        u = f.get("usable_width_mm")
+        if u is not None and (not _num(u) or not 0 < u <= float(f.get("roll_width_mm") or 0)):
+            errs.append(f"fabric {name}: usable width in mm, at most the roll's width")
+    codes = [f.get("code") for f in fabrics]
+    if len(set(codes)) != len(codes) or not all(codes):
+        errs.append("fabrics: every one needs its own code")
+    for key, code in (ps.get("cover_fabrics") or {}).items():
+        if code not in codes:
+            errs.append(f"the fabric of {key}: {code!r} is not one of the fabrics")
     lab = ps.get("labour") or {}
     money("labour rate", lab.get("rate"), lab.get("currency"))
     if not isinstance(lab.get("in_cost", True), bool):
@@ -411,6 +424,7 @@ def normalised(ps: dict[str, Any]) -> dict[str, Any]:
                     "idr_per_eur",
                     "roll_width_mm",
                     "waste_pct",
+                    "usable_width_mm",
                     "materials_markup_pct",
                 ) and isinstance(v, str):
                     try:
@@ -477,6 +491,17 @@ def fabric_for(
             ]:
                 return dict(f)
     return dict(fabrics[0])
+
+
+def cover_fabric(ps: dict[str, Any], key: str | None, facts: dict[str, Any]) -> str | None:
+    """The fabric code chosen for this cover on its page (the price set's `cover_fabrics`,
+    ADR-159), else the facts' own, else None (the first fabric)."""
+    chosen = (ps.get("cover_fabrics") or {}).get(key) if key else None
+    return chosen or facts.get("fabric")
+
+
+def _usable(f: dict[str, Any]) -> float:
+    return float(f.get("usable_width_mm") or f["roll_width_mm"])
 
 
 def _line(
@@ -553,16 +578,30 @@ def costing(
     """The cover's costing: line by line, the cost price, then per channel the extra costs and
     the price. `key` is the product (a model id) for a fixed price in a price list."""
     lines: list[dict[str, Any]] = []
-    fab = fabric_for(ps, colour, facts.get("fabric"))
+    fab = fabric_for(ps, colour, cover_fabric(ps, key, facts))
     metres = float(facts["fabric_m"])
     plan_m = metres
     note = f"{plan_m:.2f} m in the cut plan (nesting estimate)"
-    plan_width = float(facts.get("roll_width_mm") or fab["roll_width_mm"])
-    if plan_width and abs(plan_width - float(fab["roll_width_mm"])) > 1:
-        metres *= plan_width / float(fab["roll_width_mm"])
+    # the plan is nested on the engine's roll; another fabric's usable width scales its metres
+    # (ADR-159); a plan without its usable width compares the rolls' full widths (ADR-098)
+    if facts.get("roll_usable_mm") and fab.get("usable_width_mm"):
+        plan_width, fab_width = float(facts["roll_usable_mm"]), _usable(fab)
+    else:
+        plan_width = float(facts.get("roll_width_mm") or fab["roll_width_mm"])
+        fab_width = float(fab["roll_width_mm"])
+    if plan_width and abs(plan_width - fab_width) > 1:
+        metres *= plan_width / fab_width
         note = (
-            f"{plan_m:.2f} m in the cut plan on a {plan_width:g} mm roll, scaled to "
-            f"{fab['roll_width_mm']:g} mm"
+            f"{plan_m:.2f} m in the cut plan on {plan_width:g} mm usable, scaled to "
+            f"{fab_width:g} mm"
+        )
+    warnings = []
+    widest = float(facts.get("widest_mm") or 0)
+    if widest > _usable(fab):
+        warnings.append(
+            f"a piece is {widest:.0f} mm wide, more than {fab['name']}'s usable "
+            f"{_usable(fab):g} mm: the cover needs extra seams on this fabric, so the metres "
+            "are an estimate"
         )
     waste = float(fab["waste_pct"]) / PERCENT
     lines.append(
@@ -697,7 +736,13 @@ def costing(
         }
     return {
         "facts": {k: facts.get(k) for k in (*PER, "fabric_m2", "pieces_total") if k in facts},
-        "fabric": {"code": fab["code"], "name": fab["name"]},
+        "fabric": {
+            "code": fab["code"],
+            "name": fab["name"],
+            "roll_width_mm": fab["roll_width_mm"],
+            "usable_width_mm": _usable(fab),
+        },
+        "warnings": warnings,
         "lines": lines,
         "fabric_eur": sums["fabric"],
         "components_eur": sums["component"],
@@ -716,6 +761,26 @@ def costing(
 
 
 # ---- a model's facts, from its cut pieces -------------------------------------------------------
+
+
+def _narrowest(outline: Any) -> float:
+    """A piece's width in its narrowest orientation (rotating calipers on its hull): what must
+    fit across the roll."""
+    pts = np.asarray(outline or [], dtype=float).reshape(-1, 2) if outline else np.zeros((0, 2))
+    if len(pts) < 3:  # noqa: PLR2004 - a polygon has three points
+        return 0.0
+    try:
+        hull = pts[ConvexHull(pts).vertices]
+    except QhullError:
+        return 0.0
+    best = math.inf
+    for a, b in zip(hull, np.roll(hull, -1, axis=0), strict=True):
+        e = b - a
+        n = float(np.hypot(*e))
+        if n:
+            proj = hull @ np.array([-e[1], e[0]]) / n
+            best = min(best, float(proj.max() - proj.min()))
+    return 0.0 if best == math.inf else best
 
 
 def model_facts(model_dir: Path, params: EffectiveParams) -> dict[str, Any]:
@@ -756,6 +821,8 @@ def model_facts(model_dir: Path, params: EffectiveParams) -> dict[str, Any]:
             sum(float(p.get("area_m2") or 0) * int(p.get("quantity", 1)) for p in pieces), 3
         ),
         "roll_width_mm": _p(params, "roll.width_mm"),
+        "roll_usable_mm": _p(params, "roll.usable_width_mm"),
+        "widest_mm": round(max((_narrowest(p.get("cut_mm")) for p in panels), default=0.0), 1),
         "seam_m": round(seam_m, 3),
         "hem_m": round(hem_m, 3),
         "vent": vents,

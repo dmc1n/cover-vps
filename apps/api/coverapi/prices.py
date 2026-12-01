@@ -551,6 +551,42 @@ def install(app: FastAPI, auth: Any, store: Any) -> None:
             rev = revision(auth)
         return {"draft": d, "errors": costing.validate(data), "revision": rev}
 
+    @app.put("/api/prices/draft/fabric")
+    async def put_fabric(request: Request) -> dict[str, Any]:
+        """One cover's fabric, in the draft (ADR-159): the choice on its Price & shop tab
+        (`cover_fabrics.<model>` = a fabric's code); `fabric: null` takes the first fabric again.
+        Like a fixed price: the draft starts from the live set, nothing is published."""
+        admin = require(request, "admin")
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            raise HTTPException(400, "send {model, fabric}")
+        key = str(body.get("model") or "")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,159}", key):
+            raise HTTPException(400, "model: a cover's id")
+        code = body.get("fabric")
+        with WRITE_LOCK:
+            before = draft()
+            stale(body, before)
+            base = json.loads(json.dumps(before["data"] if before else current(auth)))
+            codes = [f.get("code") for f in base.get("fabrics") or []]
+            chosen = base.setdefault("cover_fabrics", {})
+            if code is None:
+                chosen.pop(key, None)
+            elif code in codes:
+                chosen[key] = code
+            else:
+                raise HTTPException(400, f"fabric: one of {', '.join(map(str, codes))}")
+            data = costing.normalised(base)
+            d = {"data": data, "by": admin.username, "time": time.time()}
+            if before and before.get("note"):
+                d["note"] = before["note"]
+            auth.set_setting(DRAFT_SETTING, d)
+            rev = revision(auth)
+        return {"draft": d, "errors": costing.validate(data), "revision": rev}
+
     @app.delete("/api/prices/draft")
     def discard_draft(request: Request) -> dict[str, Any]:
         require(request, "admin")

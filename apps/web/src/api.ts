@@ -993,6 +993,8 @@ export interface Fabric {
   price: number;
   currency: Currency;
   roll_width_mm: number;
+  /** across the roll for pieces, without the selvedges (ADR-159); absent: the roll's width */
+  usable_width_mm?: number;
   waste_pct: number;
 }
 export interface Component {
@@ -1131,6 +1133,8 @@ export interface Costing {
   labour_eur: number;
   labour_minutes: number;
   labour_in_cost?: boolean;
+  /** e.g. a piece wider than the chosen fabric's roll (ADR-159) */
+  warnings?: string[];
   materials_eur?: number;
   materials_markup_pct?: number;
   materials_markup_eur?: number;
@@ -1194,6 +1198,15 @@ export interface CoverPrices {
       fixed_draft: number | null;
     }
   >;
+  /** the fabrics to choose from and this cover's choice, live and in the draft (ADR-159) */
+  fabrics?: {
+    code: string;
+    name: string;
+    roll_width_mm: number;
+    usable_width_mm: number;
+  }[];
+  fabric_live?: string | null;
+  fabric_draft?: string | null;
   costing: Costing | null;
   costing_draft: Costing | null;
   costing_draft_error?: string;
@@ -1358,6 +1371,11 @@ export const prices = {
       price,
       since,
     }).then((r) => json<{ draft: PricesState["draft"]; errors: string[] }>(r)),
+  /** one cover's fabric into the draft; null: the first fabric again (ADR-159) */
+  setFabric: (model: string, fabric: string | null, since: string) =>
+    send("PUT", "/api/prices/draft/fabric", { model, fabric, since }).then(
+      (r) => json<{ draft: PricesState["draft"]; errors: string[] }>(r),
+    ),
   /** every calculated cover's cost and prices: All covers' price columns */
   list: (set: "current" | "draft") =>
     fetch(`/api/prices/list?set=${set}`).then((r) =>
