@@ -6114,3 +6114,11 @@ the Pienza curved hocker, an octagon with three pieces too short for a vent: the
 **Decision.** opentelemetry-api 1.45.2 (it refuses a traceparent over 512 characters). mcp needs only >=1.28.0, so no other change.
 
 **Consequences.** Test `test_a_crafted_traceparent_does_not_stall_the_mcp_server`. The weekly round checks advisories for the live, internet-facing parts first and fixes urgent ones the same day.
+
+## ADR-157 — The studio on a second address: covers.s2dio.living beside covers.suns.nu (1 Dec 2026)
+
+**Context.** The owner (1 Dec): covers.suns.nu stays, and the studio ("the CRM") must also be reachable under s2dio.living, so everything of S2DIO is under one domain. An earlier draft of this move asked to replace the address; the owner chose to keep both.
+
+**Decision.** One app, two hostnames. DNS: an A record `covers.s2dio.living` → 168.119.50.82 in the s2dio.living zone on Cloudflare, DNS only (grey cloud), so Caddy gets its own Let's Encrypt certificate for it as for covers.suns.nu (Bunny DNS). The Caddyfile's site block names both. `security.STUDIO_HOSTS` lists every address the studio answers on; the MCP Origin check accepts them all (it accepts configured addresses only, not the request's Host, against DNS rebinding). The watchdog checks https and the certificate on each host. `public_url` (the links in mails) stays covers.suns.nu until the owner says otherwise.
+
+**Consequences.** Cookies are host-only, so a login on one address is not a login on the other, and the home-screen app is installed per address. The Workers keep `STUDIO_URL = https://covers.suns.nu`; nothing visitors see changes. Test `test_the_studios_second_address_is_its_own`. Cloudflare Access or a Tunnel in front of the studio stays possible later; the tunnel of the first draft was never switched on.

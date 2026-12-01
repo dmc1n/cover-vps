@@ -572,12 +572,12 @@ def origin_ok(auth: Any, request: Request, origin: str) -> bool:
         return False
     if parts.scheme not in ("https", "http") or not parts.netloc:
         return False
-    from coverapi.security import DEFAULT_PUBLIC_URL, PUBLIC_URL_KEY
+    from coverapi.security import DEFAULT_PUBLIC_URL, PUBLIC_URL_KEY, STUDIO_HOSTS
 
     # configured addresses only: a request's own Host is the attacker's during DNS rebinding
     # (Codex's review, round 2)
     public = str(auth.setting(PUBLIC_URL_KEY, DEFAULT_PUBLIC_URL) or DEFAULT_PUBLIC_URL)
-    own = {urlsplit(public).netloc}
+    own = {urlsplit(public).netloc, *STUDIO_HOSTS}
     if link_ok(auth, request):
         own.add(site_host(request))
     return parts.netloc.lower() in {h.lower() for h in own if h}

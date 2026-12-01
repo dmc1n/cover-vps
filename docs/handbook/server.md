@@ -4,7 +4,7 @@ One Hetzner VPS (Ubuntu 26.04, 168.119.50.82). Three things run on it:
 
 | what | how | where |
 |---|---|---|
-| Caddy | systemd `caddy`, config `/etc/caddy/Caddyfile` (copy of deploy/Caddyfile) | ports 80/443, https://covers.suns.nu, certificate from Let's Encrypt, renewed by itself |
+| Caddy | systemd `caddy`, config `/etc/caddy/Caddyfile` (copy of deploy/Caddyfile) | ports 80/443, https://covers.suns.nu and https://covers.s2dio.living (the same studio, ADR-157), certificates from Let's Encrypt, renewed by itself |
 | Cover Studio | systemd `cover-web` (deploy/cover-web.service) | 127.0.0.1:8080 only, behind Caddy |
 | watchdog, backup | cron of user dev | every 10 minutes, every night 02:30 |
 

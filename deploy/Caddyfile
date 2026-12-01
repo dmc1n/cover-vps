@@ -6,7 +6,8 @@
 	email rick@s2dio.industries
 }
 
-covers.suns.nu {
+# Both addresses serve the same studio (ADR-157).
+covers.suns.nu, covers.s2dio.living {
 	encode zstd gzip
 	# Request sizes (ADR-123). The app checks each route's own limit again before it reads a
 	# body (coverapi/bodylimit.py, limits.* in config/defaults.yaml); these are the outer walls.

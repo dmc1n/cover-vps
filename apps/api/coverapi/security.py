@@ -82,6 +82,8 @@ TWO_FACTOR_KEY = "two_factor"  # a code by mail after the password (owner, 2 Oct
 CHANGING = ("POST", "PUT", "PATCH", "DELETE")
 PUBLIC_URL_KEY = "public_url"
 DEFAULT_PUBLIC_URL = "https://covers.suns.nu"
+# every address the studio answers on (ADR-157): the same app behind both, a login per host
+STUDIO_HOSTS = ("covers.suns.nu", "covers.s2dio.living")
 LOCAL = User(0, "local", "Local user", None, "admin", True, True)
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' "

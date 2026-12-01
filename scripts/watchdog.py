@@ -40,7 +40,7 @@ DATA = Path(os.environ.get("COVER_DATA_DIR", Path.home() / "cover-data"))
 BACKUPS = Path(os.environ.get("BACKUP_DIR", Path.home() / "backups"))
 STATE = DATA / "watchdog.json"
 LOG = DATA / "alerts.log"
-PUBLIC_HOST = "covers.suns.nu"
+PUBLIC_HOSTS = ("covers.suns.nu", "covers.s2dio.living")  # ADR-157
 ALERT_TO = "rick@s2dio.industries"
 # The disk (ADR-153): a problem once the next nightly backup no longer fits next to the ones
 # kept: backup.sh's own floor (BACKUP_MIN_FREE_GB, 20) plus the newest archive (4.4 GB on
@@ -138,8 +138,9 @@ def checks(open_keys: set[str] | None = None) -> list[Problem]:
     bad: list[Problem] = []
     if _get("http://127.0.0.1:8080/api/health") != 200:
         bad.append(("app", "", "the app does not answer on 127.0.0.1:8080"))
-    if _get(f"https://{PUBLIC_HOST}/api/health") != 200:
-        bad.append(("https", "", f"https://{PUBLIC_HOST} does not answer"))
+    for host in PUBLIC_HOSTS:
+        if _get(f"https://{host}/api/health") != 200:
+            bad.append(("https", host, f"https://{host} does not answer"))
     for unit in ("cover-web", "caddy", "fail2ban"):
         if not _active(unit):
             bad.append(("service", unit, f"the service {unit} is not running"))
@@ -147,17 +148,18 @@ def checks(open_keys: set[str] | None = None) -> list[Problem]:
     text = disk_problem(disk.free / 1e9, disk.total / 1e9, disk_limit_gb(), "disk" in open_keys)
     if text:
         bad.append(("disk", "", text))
-    try:
-        ctx = ssl.create_default_context()
-        with socket.create_connection((PUBLIC_HOST, 443), timeout=15) as s:
-            with ctx.wrap_socket(s, server_hostname=PUBLIC_HOST) as t:
-                cert = t.getpeercert()
-        end = datetime.strptime(str(cert["notAfter"]), "%b %d %H:%M:%S %Y %Z")
-        days = (end.replace(tzinfo=UTC) - datetime.now(UTC)).days
-        if days < CERT_DAYS_MIN:
-            bad.append(("certificate", "", f"the https certificate ends in {days} days"))
-    except Exception as exc:  # noqa: BLE001
-        bad.append(("certificate", "", f"the https certificate cannot be read: {exc}"))
+    for host in PUBLIC_HOSTS:
+        try:
+            ctx = ssl.create_default_context()
+            with socket.create_connection((host, 443), timeout=15) as s:
+                with ctx.wrap_socket(s, server_hostname=host) as t:
+                    cert = t.getpeercert()
+            end = datetime.strptime(str(cert["notAfter"]), "%b %d %H:%M:%S %Y %Z")
+            days = (end.replace(tzinfo=UTC) - datetime.now(UTC)).days
+            if days < CERT_DAYS_MIN:
+                bad.append(("certificate", host, f"{host}'s certificate ends in {days} days"))
+        except Exception as exc:  # noqa: BLE001
+            bad.append(("certificate", host, f"{host}'s certificate cannot be read: {exc}"))
     for name, desc in backup_status(DATA).items():
         bad.append((name, "", desc))
     failed = subprocess.run(

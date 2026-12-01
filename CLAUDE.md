@@ -380,6 +380,7 @@ scripts/release.sh v1.2.3 "what is new"     test, tag, build ~/releases/v1.2.3 a
                                              install (daemon-reload) is printed for a person (ADR-129)
 scripts/rollback.sh [v1.2.3 | --list]       back to the release before (or a chosen one) in seconds
 sudo systemctl restart cover-web            the app as a service (runs ~/releases/current); Caddy serves https://covers.suns.nu
+                                             and https://covers.s2dio.living, the same studio (ADR-157, `security.STUDIO_HOSTS`)
 make backup     the data directory to ~/backups (5 kept, room checked first; R2 when COVER_BACKUP_REMOTE is set, a failed copy
                 is FAILED in last_backup.txt, ADR-129); scripts/housekeeping.sh [--dry-run] daily (safety copies > 14 days,
                 releases beyond 8, scratch and merged agent worktrees unchanged for 7 days: scripts/tmp_clean.py, ADR-153)

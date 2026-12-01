@@ -375,6 +375,14 @@ def test_methods_and_cors(app: Any) -> None:
     assert "access-control-allow-credentials" not in response.headers
 
 
+def test_the_studios_second_address_is_its_own(app: Any) -> None:
+    """ADR-157: covers.s2dio.living serves the same studio, so its pages pass the Origin check."""
+    c = TestClient(app)
+    response = c.options("/mcp", headers={"origin": "https://covers.s2dio.living"})
+    assert response.status_code == 204
+    assert response.headers["access-control-allow-origin"] == "https://covers.s2dio.living"
+
+
 def test_a_foreign_origin_is_refused(factory: Any) -> None:
     """Codex's review: the spec's Origin rule (DNS rebinding). No Origin (an MCP client) and
     the site's own origin pass; another site's page is a 403, on the preview too."""
