@@ -49,6 +49,7 @@ OUT_OF_SCOPE = {
     "questions",
     "prices_import",
     "quotes_clean",
+    "nightly_check",  # reads models only; writes <data>/nightly and questions in app.db (ADR-160)
 }
 
 

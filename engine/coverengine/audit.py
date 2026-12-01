@@ -424,7 +424,9 @@ def kink_checks(model_dir: Path, params: EffectiveParams) -> list[dict[str, Any]
     return [_check("kinks", not worst, detail)]
 
 
-def vent_checks(model_dir: Path, params: EffectiveParams) -> list[dict[str, Any]]:
+def vent_checks(
+    model_dir: Path, params: EffectiveParams, write: bool = True
+) -> list[dict[str, Any]]:
     """The air vents (Rens, 8 Oct 2026; ADR-101): the drawing's number; round every side of the
     cover (no side without one while another side has two), the front (inner) walls of an L, U or
     C included unless `features.vent_inner_walls` is off (owner, 9 Oct 2026, ADR-110); none high
@@ -438,12 +440,12 @@ def vent_checks(model_dir: Path, params: EffectiveParams) -> list[dict[str, Any]
         vent_bases,
         vent_walls,
     )
-    from coverengine.finish.vents3d import ensure_vents, seam_under
+    from coverengine.finish.vents3d import seam_under, vents_doc
 
-    path = ensure_vents(model_dir) if (model_dir / "panels.npz").is_file() else None
-    if path is None:
+    doc = vents_doc(model_dir, write) if (model_dir / "panels.npz").is_file() else None
+    if doc is None:
         return []
-    vents = json.loads(path.read_text(encoding="utf-8"))["vents"]
+    vents = doc["vents"]
     panels = json.loads((model_dir / "pattern.json").read_text(encoding="utf-8"))["panels"]
     walls = vent_walls(model_dir, params)
     skip = frozenset() if params["features.vent_inner_walls"] else walls.inner
@@ -703,8 +705,9 @@ def outline_checks(model_dir: Path, params: EffectiveParams) -> list[dict[str, A
     return [*out, _check("outline", kind != "round", detail)]
 
 
-def measure(model_dir: Path, params: EffectiveParams) -> dict[str, Any]:
-    """The program's checks for one model."""
+def measure(model_dir: Path, params: EffectiveParams, write: bool = True) -> dict[str, Any]:
+    """The program's checks for one model. `write=False` leaves the model folder as it is: no
+    audit.png, no vents.json cache (the nightly re-check, ADR-160)."""
     from coverengine.hull.box import Box
 
     checks = []
@@ -816,7 +819,7 @@ def measure(model_dir: Path, params: EffectiveParams) -> dict[str, Any]:
     checks += sliver_checks(model_dir, params)
     checks += fold_checks(model_dir, params)
     checks += plan_checks(model_dir, params)
-    checks += vent_checks(model_dir, params)
+    checks += vent_checks(model_dir, params, write)
     checks += logo_checks(model_dir, params)
     checks += open_seam_checks(model_dir, params)
     checks += kink_checks(model_dir, params)
@@ -825,7 +828,8 @@ def measure(model_dir: Path, params: EffectiveParams) -> dict[str, Any]:
 
     checks += outline_checks(model_dir, params)
     checks += drape_checks(model_dir, params)
-    views(furniture, cover, bad, model_dir / AUDIT_PNG)
+    if write:
+        views(furniture, cover, bad, model_dir / AUDIT_PNG)
     return {
         "checks": checks,
         "pieces": len(pieces),
@@ -867,18 +871,25 @@ def second_opinion(model_dir: Path, params: EffectiveParams, facts: dict[str, An
     return ask_parts(params, AI_SYSTEM + lessons_text("all"), parts)
 
 
-def audit(model_dir: Path, params: EffectiveParams, use_ai: bool) -> dict[str, Any]:
+def recheck(model_dir: Path, params: EffectiveParams, write: bool = False) -> dict[str, Any]:
+    """The program's checks without the AI, as `cover audit` makes them; with `write=False`
+    nothing in the model folder is written (the nightly re-check, ADR-160)."""
     if "set" in (info(model_dir).get("tags") or []):  # a whole set in one file: no cover
-        doc: dict[str, Any] = {"model_id": model_dir.name, "time": round(time.time()), "ok": True,
-               "set": True,
-               "checks": [_check("set", True, "a complete set in one file: covers per piece, "
-                                 "not over the whole set")]}  # fmt: skip
-        (model_dir / AUDIT_JSON).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-        return doc
-    doc = measure(model_dir, params)
+        return {"model_id": model_dir.name, "time": round(time.time()), "ok": True, "set": True,
+                "checks": [_check("set", True, "a complete set in one file: covers per piece, "
+                                  "not over the whole set")]}  # fmt: skip
+    doc = measure(model_dir, params, write)
     doc["model_id"] = model_dir.name
     doc["time"] = round(time.time())
     doc["ok"] = all(c["ok"] for c in doc["checks"])
+    return doc
+
+
+def audit(model_dir: Path, params: EffectiveParams, use_ai: bool) -> dict[str, Any]:
+    doc = recheck(model_dir, params, write=True)
+    if doc.get("set"):
+        (model_dir / AUDIT_JSON).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        return doc
     if use_ai and (model_dir / AUDIT_PNG).is_file():
         cover = info(model_dir)
         facts = {

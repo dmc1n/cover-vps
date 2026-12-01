@@ -397,6 +397,10 @@ scripts/rounds/run.sh daily|weekly (cron)   Claude Code's rounds without a sessi
 scripts/watchdog.py (cron, 10 min)          one mail per problem (kind + subject): at the start, a reminder a day at most,
                                              "opgelost" when resolved; through the outbox; <data>/watchdog.json; admins see
                                              the open ones as a red banner (GET /api/admin/problems, ADR-153)
+COVER_DATA_DIR=~/cover-data uv run python scripts/nightly_check.py [--dry-run | --first-run] [--only a,b]   (cron 00:45)
+                                             every cover's audit (no AI) and Desk fingerprint again, read-only on covers:
+                                             <data>/nightly/<date>.json + latest.json; pass→fail per check is one question
+                                             (key nightly:<group>:<date>); the watchdog minds its age (`nightly.*`, ADR-160)
 Settings → System & logs → Mail             the mail outbox: waiting and failed mails, Send again; every send attempt logged (ADR-129)
 POST /api/jobs/<id>/rerun                   "Run again" for a job a restart interrupted (or a failed one; ADR-129)
 cd apps/site && npm run dev | npm run deploy | npm run deploy:preview   the website's Worker (ADR-066); preview after make web-build
@@ -438,7 +442,7 @@ Staging scripts validate output roots and model destinations with
 `~/cover-data/models` (including symlink aliases and ancestors) must never be staging outputs.
 Every script in scripts/ that writes model folders does this (ADR-129, `engine/tests/test_scripts_staging.py`
 keeps the list); only the deliberate live-metadata tools (desk_fingerprints, desk_arrangements,
-desk_import, questions, prices_import, quotes_clean, link_proposals) write live data, each dry-run first.
+desk_import, questions, prices_import, quotes_clean, link_proposals, nightly_check) write live data, each dry-run first.
 
 Stability rules (ADR-129): jobs a stopped server left are "interrupted" on start-up; a mail is
 "sent" only when the SMTP server accepted it, through `coverapi.mailer.queue` (outbox, retries)

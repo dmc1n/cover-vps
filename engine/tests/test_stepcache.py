@@ -166,3 +166,34 @@ def test_a_stamp_without_its_outputs_calculates_again(
     del doc["outputs"]  # written before ADR-129: what it wrote is unknown
     stamp.write_text(json.dumps(doc))
     assert _run(d, capsys) == ["export"]
+
+
+def test_the_nightly_recheck_writes_nothing_in_the_model(box: Path, tmp_path: Path) -> None:
+    """The nightly re-check (ADR-160) measures what `cover audit` measures, but leaves the model
+    folder exactly as it was: no audit.json, no audit.png, no vents.json cache."""
+    from coverengine.audit import audit, recheck
+    from coverengine.finish.vents3d import vents_doc
+    from coverengine.params import resolve_model
+
+    d = tmp_path / "box"
+    shutil.copytree(box, d)
+    for name in ("vents.json", "audit.json", "audit.png"):
+        (d / name).unlink(missing_ok=True)
+
+    def files() -> dict[str, tuple[int, int]]:
+        return {
+            str(f.relative_to(d)): (f.stat().st_size, f.stat().st_mtime_ns)
+            for f in d.rglob("*")
+            if f.is_file()
+        }
+
+    before = files()
+    params = resolve_model(d)
+    assert vents_doc(d, write=False)["vents"]  # type: ignore[index]
+    quiet = recheck(d, params, write=False)
+    assert files() == before
+    full = audit(d, params, use_ai=False)  # the person's audit writes its files
+    assert (d / "audit.json").is_file() and (d / "audit.png").is_file()
+    assert [(c["check"], c["ok"]) for c in quiet["checks"]] == [
+        (c["check"], c["ok"]) for c in full["checks"]
+    ]

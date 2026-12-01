@@ -495,6 +495,14 @@ questions:                       # questions for the owner and the workshop, ans
   answer_digest_hours: 8         # new answers mailed to the owners: at most one digest per this many hours
                                  # (0: no mails); never a mail per click
 
+nightly:                         # the nightly re-check of every cover (scripts/nightly_check.py, ADR-160)
+                                 # [server-only]
+  workers: 3                     # covers checked side by side (processes); the studio keeps the other cores
+  model_timeout_s: 600           # one cover's checks stop after this many seconds (counted, not a regression)
+  total_timeout_min: 240         # the whole run stops after this many minutes; covers not reached are listed
+  max_age_hours: 30              # the watchdog reports a problem when the last result is older than this
+  keep_days: 60                  # <data>/nightly/<date>.json older than this many days are removed
+
 products:                        # the workshop's product list linked to the drawing covers (ADR-091)
   max_bytes: 52428800            # an uploaded list, or a zip unpacked, at most this large (50 MB)
   max_files: 2000                # a zip with more entries than this is refused whole

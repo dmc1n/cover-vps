@@ -13,7 +13,8 @@ value hovering round a limit does not mail on every swing. The open problems liv
 
 Checks: the app answers (locally and over https), the cover-web, caddy and fail2ban services
 run, disk space, the certificate's remaining days, the age of the last backup, failed systemd
-services, errors of the automatic updates, a reboot that waits too long, the AI's spend. Mails go
+services, errors of the automatic updates, a reboot that waits too long, the AI's spend, the
+age of the nightly re-check of every cover (ADR-160, `nightly.max_age_hours`). Mails go
 through the outbox (`coverapi.mailer.queue`, ADR-129: retried until the SMTP server accepts
 them) to `alert_email`. Every event is also written to <data>/alerts.log.
 """
@@ -99,6 +100,28 @@ def round_status(data: Path, now: float | None = None) -> str | None:
     if "rc=0" not in rest:
         return f"the daily round's last run failed: {rest[:120]}"
     return None
+
+
+def nightly_status(data: Path, max_age_hours: float | None = None) -> dict[str, str]:
+    """The nightly re-check of every cover (ADR-160): its last result older than
+    `nightly.max_age_hours`, or a run that stopped before every cover was checked."""
+    if max_age_hours is None:
+        from coverengine.params import Registry
+
+        max_age_hours = float(Registry.load(None).resolve()["nightly.max_age_hours"])
+    latest = data / "nightly" / "latest.json"
+    if not latest.is_file():
+        return {"nightly": "the nightly check of the covers has not run yet"}
+    age = (time.time() - latest.stat().st_mtime) / 3600
+    if age > max_age_hours:
+        return {"nightly": f"the nightly check of the covers is {age:.0f} hours old"}
+    try:
+        missed = json.loads(latest.read_text(encoding="utf-8")).get("not_reached") or []
+    except (OSError, ValueError):
+        return {"nightly": "the nightly check's result cannot be read"}
+    if missed:
+        return {"nightly": f"the nightly check stopped before {len(missed)} covers (time limit)"}
+    return {}
 
 
 def disk_limit_gb(backups: Path = BACKUPS) -> float:
@@ -191,6 +214,11 @@ def checks(open_keys: set[str] | None = None) -> list[Problem]:
         bad.append(("round", "", text))
     for name, desc in backup_status(DATA).items():
         bad.append((name, "", desc))
+    try:
+        for name, desc in nightly_status(DATA).items():
+            bad.append((name, "", desc))
+    except Exception as exc:  # noqa: BLE001 - a broken parameter file is a problem too
+        bad.append(("nightly", "", f"the nightly check's age cannot be read: {exc}"))
     failed = subprocess.run(
         ["systemctl", "--failed", "--no-legend", "--plain"], capture_output=True, text=True
     ).stdout.split()

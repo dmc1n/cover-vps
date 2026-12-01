@@ -48,7 +48,7 @@ has waited more than a week. Reboot: `sudo reboot` (cover-web and Caddy start by
 
 `scripts/watchdog.py` checks every 10 minutes: the app and https answer, the services run,
 disk space, the certificate, the age of the backup, failed services, update errors, a waiting
-reboot, the AI's spend. Each problem (its kind plus what it is about: `disk`, `backup`,
+reboot, the AI's spend, the age of the nightly check of the covers. Each problem (its kind plus what it is about: `disk`, `backup`,
 `service:caddy`, `failed-unit:x.service`) is mailed to the alert address (Settings → Mail &
 notifications; rick@s2dio.industries) once when it starts, at most once a day while it lasts
 ("nog steeds sinds <datum>"), and once when it is resolved ("opgelost"). Resolved means two
@@ -60,6 +60,36 @@ with archives of 4.4 GB). The open problems are in `~/cover-data/watchdog.json`;
 them as a red banner at the top of every studio page, each with when it started
 (`GET /api/admin/problems`), and the last alerts on Settings → System & logs. Without a mail
 server the alerts are only in `~/cover-data/alerts.log` (ADR-153).
+
+## The nightly check of every cover (ADR-160)
+
+Every night at 00:45 `scripts/nightly_check.py` checks every finished cover again, the same
+checks as `cover audit` but without the AI (no cost), plus two more: a cover the Desk approved
+still has exactly the cutting file that was approved, and the audit you see on a cover is not
+older than its cutting file. It takes about a quarter of an hour for all covers, three at a time
+(`nightly.workers`).
+
+It changes nothing on any cover: the result is written only to
+`~/cover-data/nightly/<date>.json` and `~/cover-data/nightly/latest.json` (kept 60 days). The
+audit shown on a cover's page stays as it was until someone runs the audit there.
+
+It compares with the night before. Only news counts: a check that passed yesterday and fails
+tonight, or an approved cover whose cutting file changed. Covers that already failed stay
+quiet (on the first night, 194 of 445 covers failed some check: that is the starting point,
+not news). Each kind of news becomes one question in Work → Questions, for the approvers, in
+Dutch, for example "Nachtcontrole: 3 covers zakken voor 'gentle folds'", with the covers
+listed. The same news is never asked twice.
+
+The watchdog mails when the last result is more than 30 hours old (`nightly.max_age_hours`), or
+when a night ran out of time (`nightly.total_timeout_min`) before every cover was checked.
+
+By hand:
+
+```
+COVER_DATA_DIR=~/cover-data uv run python scripts/nightly_check.py --dry-run     # look only, writes nothing
+COVER_DATA_DIR=~/cover-data uv run python scripts/nightly_check.py --first-run   # start again from today
+COVER_DATA_DIR=~/cover-data uv run python scripts/nightly_check.py --only drawing-s1,drawing-c11   # a few covers, look only
+```
 
 ## Clean-up of scratch and worktrees
 
