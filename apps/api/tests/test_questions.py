@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parents[3]
 USERS = (
     ("rick", "Rick", "admin"),
     ("rens", "Rens de Vries", "editor"),
-    ("wouter", "Wouter Bekkers", "viewer"),  # an approver with only a viewer's role
+    ("wouter", "Wouter Bekkers", "editor"),  # an approver is an editor or admin (ADR-164)
     ("vera", "Vera", "editor"),  # not an approver
     ("vic", "Vic", "viewer"),
 )
@@ -79,7 +79,7 @@ def test_who_reads_and_who_answers(app: Any) -> None:
         assert r.status_code == 403
         files = [("files", ("a.png", _png(), "image/png"))]
         assert c.post(f"/api/questions/{qid}/pictures", files=files).status_code == 403
-    for user in ("rens", "wouter", "rick"):  # the approvers (a viewer too) and admins
+    for user in ("rens", "wouter", "rick"):  # the approvers and admins
         c = login(app, user)
         assert c.get(f"/api/questions/{qid}").json()["can_answer"] is True
         r = c.post(f"/api/questions/{qid}/answer", json={"choice": 1, "comment": user})

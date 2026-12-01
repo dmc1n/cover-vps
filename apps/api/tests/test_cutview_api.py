@@ -73,7 +73,7 @@ def _change_cut(d: Path) -> None:
     [
         ("admin", 200),
         ("designer", 200),
-        ("rens", 200),
+        ("rens", 403),  # a viewer named in desk.approvers: never an approver (ADR-164)
         ("reader", 403),
         ("bench", 403),
         ("wouter", 403),
@@ -81,7 +81,8 @@ def _change_cut(d: Path) -> None:
 )
 @pytest.mark.parametrize("suffix", ROUTES)
 def test_unapproved_rights(app: Any, user: str, status: int, suffix: str) -> None:
-    """A name grants preview access to a viewer, but never to the workshop role."""
+    """Editors and admins see the preview; a viewer does not, even one named in desk.approvers
+    (approvers are editors or admins, ADR-164); never the workshop role."""
     response = _login(app, user).get(BASE + suffix)
     assert response.status_code == status, response.text
 
