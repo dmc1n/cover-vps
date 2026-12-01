@@ -159,6 +159,13 @@ Two things are not run automatically and have their own button: the drape check 
 falling over the furniture, with rain) and the AI's choice of pieces or balloons. The rule
 decides those by default.
 
+The drape check is reused too: when the pieces, the furniture, the drape's settings and the
+solver are the same as last time and its files are all there, **Drape check** answers in seconds
+with "drape: unchanged, reused" and shows the last drape. Change a piece, a seam or a drape
+setting and it falls again (on the command line `cover drape <model> --force` always does).
+A drape made before 1 Dec 2026 has no record of what it was made from, so its next check
+runs once in full.
+
 ## Unfold: the pieces flat, and where the fabric goes
 
 In the 3D view, Unfold in the switch plays the cover coming apart and lying flat on a table. On

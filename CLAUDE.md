@@ -223,7 +223,8 @@ cover improve models/<id>/ [--rounds 4]      take seam proposals while they lowe
 cover report [--models DIR --tag T --out DIR]  catalogue report: every model ready / check / failed
 cover ai models/<id>/ [--apply ACTION [--value N] --run]   AI advice on the layout (ai_review.json)
 cover preview models/<id>/                   3D picture of the cover (cover.png; export makes it too)
-cover drape models/<id>/ [--verbose]         the sewn pieces dropped over the furniture: drape.glb/.bin/.json (ADR-056)
+cover drape models/<id>/ [--verbose] [--force]   the sewn pieces dropped over the furniture: drape.glb/.bin/.json (ADR-056);
+                                             reused while nothing it depends on changed (fingerprint in drape.json, ADR-162)
 uv run python scripts/warehouse.py list|fetch|photos   products from 3D Warehouse (GLB, photos)
 uv run python scripts/drawing_outline.py OUT --pdfs DIR [--only S45]   free plan shapes read from the PDF's own lines (ADR-072)
 uv run python scripts/drawing_crosscheck.py OUT --pdfs DIR   Gemini and DeepSeek check drawing covers and each other (ADR-072)

@@ -6180,3 +6180,31 @@ the Pienza curved hocker, an octagon with three pieces too short for a vent: the
 **Decision.** `GET /api/admin/orders`, `/learning`, `/feedback` and `PUT /api/admin/orders/{id}` need an admin; a customer's fit photo stays readable for editors (Work → Workshop shows it). `POST /api/admin/orders/{id}/produce` passes the front door for editors (`security.PRODUCE_PATH`). cut.svg is refused to viewers. The public quote refuses a workshop session. Approvers are always editors or admins (owner, 1 Dec 2026): the flag is refused for a viewer, dropped when someone becomes a viewer, and neither the flag nor a name in `desk.approvers` makes a viewer an approver (`auth.APPROVER_ROLES`, `desk.approver`). The timed test `test_a_big_cover_draws_quickly` runs with the timing tests, not under the parallel run's load.
 
 **Consequences.** Tests in apps/api/tests/test_access_roles.py.
+
+## ADR-162 — The drape is reused while nothing it depends on changed; where the GPU's time goes (1 Dec 2026)
+
+**Context.** A drape takes 40–60 min a sofa on this server and 2.5–7 min on Modal's L4 (ADR-069). The step skip of ADR-080 did not cover `cover drape` (only hull, cut, flatten, export), so every "Drape check" fell again: the Sorrento chaise was draped three times on 16 Nov with nothing changed (1700 s, 3431 s overlapping, 1767 s). That chaise took 29 min on the GPU while its fall took 396 s.
+
+**Decision.** `cover drape` (and the studio's Drape check, which runs it; `--force` from the job's "force") leaves a fingerprint in drape.json (`coverengine/drape_cache.py`): the hashes of panels.npz, panels.json, model.glb, hull.json, balloons.glb and cover.json (without notes and parameters, as the step cache); the colliders as the solver gets them (their arrays, so a balloon model elsewhere counts); the value of every parameter the run read, on this server or in the GPU container (it sends back the keys it read); the solver's code (drape*, rain, flatten/solve) and the Newton and Warp versions. Not the rest of the engine (a change elsewhere must not redo 266 drapes), not `ai.*`, `spend.*`, `limits.*`, `drape.gpu`, `drape.auto` (the second opinion, the bookkeeping, the route). It is reused only while every file the run wrote is there and not empty (ADR-129); a drape.json without a fingerprint runs once in full. A reuse answers in under a second: "drape: unchanged, reused"; the AI's verdict is asked when the reused drape has none. `scripts/gpu_check.py` stamps its drapes too.
+
+The GPU route now records where its wall time goes (`timing` in drape.json: prep, app start, upload, queue, container start, Style3D's load/build/first frame/frames, download, output, rain, AI). Measured on scratch copies, default config (3 GPU runs; their AI verdicts under €0.15, through the spend guard: month at €0.34 of €50):
+
+| s | 2-seater Termoli, L4 | L-part Bardi, L4 | Termoli again, A10 (fallback list) |
+|---|---|---|---|
+| preparation (here) | 2.5 | 2.1 | 1.2 |
+| app start + upload | 3.6 + 2.3 | 3.6 + 2.2 | 2.9 + 1.6 |
+| queue for a GPU + container start | 441 (not split) | 293 + 3 | 0.8 + 2.7 |
+| Style3D load + build | 22 | 17 | 15 |
+| first frame (Warp compiles kernels) | 54 | 34 | 35 |
+| other 404 frames | 325 | 235 | 215 |
+| download | 4.3 | 3.2 | 3.1 |
+| measures, drape.* written | 6 | 3 | 2 |
+| rain on the drape | 8 | 7 | 8 |
+| AI verdict | 26 | 13 | 15 |
+| **total** | **896** | **618** | **305** |
+
+The largest phase outside the fall was waiting for an L4: 5–7 min. So the function now asks for `["L4", "A10G", "L40S"]` (Modal takes the first that is free; the A10 fell as fast as the L4) and Warp's compiled kernels are kept in a Modal volume (`cover-drape-warp-kernels`) per GPU architecture, so a container after the first skips most of the ~35–55 s first frame (the cache filled for sm89 and sm86 in these runs; the saving is not yet measured).
+
+The Sorrento chaise (16 Nov): 10 593 points, 20 992 triangles, 405 frames (300 falling + 105 settling, the maximum; never at rest, 22 mm/s at the end against `drape.rest_mm_s` 5), 68 frames kept, gpu_s 396 s, run_s 1767 s. The CPU parts measure 6 s today (colliders 4.9, cloth 0.9, measures 0.5), so about 1365 s was the wait between the call and the container running: the L4 queue, not the mesh or the solver. The overlapping second run that day waited twice as long.
+
+**Consequences.** Tests `engine/tests/test_drape_cache.py` (unchanged inputs reuse, `--force`, a drape parameter or a trial value reruns and a vent does not, changed pieces, hull or code rerun, a missing or empty output reruns, an old drape.json reruns, the studio passes force). Handbook: how-it-works, "Only what changed is calculated". Better, not built: CUDA graph capture of a frame's substeps (Style3D's GPU time is about 0.55–0.8 s a frame whatever the size, so it is launch-bound); every drape so far ran the full 405 frames because none reaches 5 mm/s: a realistic `drape.rest_mm_s` (owner's call, it changes the result) would end most falls sooner; the GPU's seconds could go into the spend ledger beside the AI's.
