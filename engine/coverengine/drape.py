@@ -32,6 +32,7 @@ import scipy.sparse.linalg as spla
 import trimesh
 from numpy.typing import NDArray
 from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
 
 from coverengine.errors import CoverError
 from coverengine.flatten.solve import flatten
@@ -89,6 +90,7 @@ def cloth(model_dir: Path, params: EffectiveParams) -> Cloth:
     solver = str(params["flatten.solver"])
     iterations = int(params["flatten.iterations"])
     tolerance = _p(params, "flatten.slim_tolerance")
+    scale = _p(params, "drape.cloth_scale")
     for k in range(len(names)):
         f = faces[labels == k]
         used, local = np.unique(f, return_inverse=True)
@@ -96,6 +98,10 @@ def cloth(model_dir: Path, params: EffectiveParams) -> Cloth:
         mesh = trimesh.Trimesh(v3[used], local, process=False)
         flat = flatten(mesh, solver, iterations, tolerance)  # same vertices, same order
         uv = flat.uv
+        if scale > 1:  # a coarser cloth for the solver (ADR-165); the flat shape stays the cut's
+            local = coarser(v3[used], local, uv, scale)
+            sub = np.unique(local)  # the points it keeps
+            used, uv, local = used[sub], uv[sub], np.searchsorted(sub, local)
         e1 = uv[local[:, 1]] - uv[local[:, 0]]
         e2 = uv[local[:, 2]] - uv[local[:, 0]]
         dm = np.stack([e1, e2], axis=2)  # (t, 2, 2): columns are the rest edges
@@ -135,10 +141,53 @@ def cloth(model_dir: Path, params: EffectiveParams) -> Cloth:
         if vals
         else sp.csr_matrix((n, n))
     )
+    tris = np.vstack(all_faces)
+    keep = np.unique(tris)  # a coarser cloth leaves points of the cut out
+    if len(keep) < n:
+        new = np.full(n, -1, np.int64)
+        new[keep] = np.arange(len(keep))
+        x, tris, bending = x[keep], new[tris], bending[keep][:, keep].tocsr()
     return Cloth(
-        x, np.vstack(all_faces), np.concatenate(all_piece), np.vstack(inv),
+        x, tris, np.concatenate(all_piece), np.vstack(inv),
         np.concatenate(area), names, bending, np.vstack(flats),
     )  # fmt: skip
+
+
+def coarser(v3: Array, faces: IntArray, uv: Array, scale: float) -> IntArray:
+    """One piece's triangles about `scale` times longer (ADR-165): edges collapsed onto points
+    of the cut (no new points, so every point keeps its place in 3D and in the flat piece), the
+    piece's edge kept point for point, so both sides of a seam still meet and the hem stays.
+    The cut's own triangles when the coarser ones would turn over in the flat piece."""
+    import pymeshlab
+
+    target = int(len(faces) / scale**2)
+    if COARSE_MIN <= target < len(faces):
+        ms = pymeshlab.MeshSet()
+        ms.add_mesh(pymeshlab.Mesh(np.asarray(v3, np.float64), np.asarray(faces, np.int32)))
+        ms.meshing_decimation_quadric_edge_collapse(
+            targetfacenum=max(target, 2), qualitythr=COARSE_QUALITY, preserveboundary=True,
+            boundaryweight=COARSE_EDGE_WEIGHT, preservenormal=True, preservetopology=True,
+            optimalplacement=False, planarquadric=True, autoclean=False,
+        )  # fmt: skip
+        m = ms.current_mesh()
+        dist, idx = cKDTree(v3).query(m.vertex_matrix())
+        out = np.asarray(idx, np.int64)[m.face_matrix()]
+        if dist.max() > 1e-6 or not len(out):  # param-ok: a point that is not one of the cut's
+            return faces
+        sign = np.sign(_det(uv, faces))
+        if np.all(np.sign(_det(uv, out)) == np.sign(np.median(sign))):
+            return out
+    return faces
+
+
+COARSE_MIN = 8  # param-ok: a piece this small keeps its own triangles
+COARSE_QUALITY = 0.6  # param-ok: the collapse's weight on well-shaped triangles (0..1)
+COARSE_EDGE_WEIGHT = 1000.0  # param-ok: the piece's edge points are never collapsed
+
+
+def _det(uv: Array, faces: IntArray) -> Array:
+    e1, e2 = uv[faces[:, 1]] - uv[faces[:, 0]], uv[faces[:, 2]] - uv[faces[:, 0]]
+    return np.asarray(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0])
 
 
 def _merge_close(weld: IntArray, v3: Array, faces: IntArray, within_mm: float) -> IntArray:
