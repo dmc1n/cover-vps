@@ -57,7 +57,9 @@ def test_engine_has_no_default_literals() -> None:
     # the agent API's and the dealer embed's request limits (ADR-139, ADR-150) are read by the web
     # app only, never by the engine; their round numbers (600, 1000, 14) would otherwise flag
     # every unrelated 600, 1000 or 14 here
-    web_only = ("limits.agent_", "limits.embed_")
+    # the nightly re-check's limits (ADR-160) are read by scripts/nightly_check.py and the
+    # watchdog only
+    web_only = ("limits.agent_", "limits.embed_", "nightly.")
     for value in list(defaults):
         defaults[value] = [k for k in defaults[value] if not k.startswith(web_only)]
         if not defaults[value]:

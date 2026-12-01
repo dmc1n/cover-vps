@@ -119,7 +119,7 @@ The studio's buttons stay English (owner question #91, ADR-128).
 
 ## The server
 
-- **Running, backups, alerts, releases, Tailscale, limits:** [server.md](server.md)
+- **Running, backups, alerts, the nightly check of every cover, releases, Tailscale, limits:** [server.md](server.md)
 - **For the developer** (local app, the command line): [web-app.md — For the
   developer](web-app.md#for-the-developer), [importing.md](importing.md),
   [cover-surface.md](cover-surface.md), [seams.md](seams.md), [patterns.md](patterns.md),

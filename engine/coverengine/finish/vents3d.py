@@ -402,6 +402,13 @@ def ensure_vents(model_dir: Path) -> Path | None:
     """vents.json, made when the viewer asks for it (ADR-080): export no longer flattens every
     skirt piece a second time. Made again when it is older than finished.json. None when the
     cover is not exported yet."""
+    return model_dir / VENTS_JSON if vents_doc(model_dir, write=True) is not None else None
+
+
+def vents_doc(model_dir: Path, write: bool = True) -> dict[str, Any] | None:
+    """The cover's vents in 3D: vents.json when it is current, else placed again (and saved
+    when `write`; the nightly re-check reads without writing, ADR-160). None when the cover is
+    not exported yet."""
     import json
 
     finished = model_dir / "finished.json"
@@ -414,11 +421,11 @@ def ensure_vents(model_dir: Path) -> Path | None:
     newest = max(p.stat().st_mtime for p in inputs if p.is_file())
     if out.is_file() and out.stat().st_mtime >= newest:
         try:
-            current = json.loads(out.read_text(encoding="utf-8")).get("format") == VENTS_FORMAT
+            cached = json.loads(out.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            current = False
-        if current:
-            return out
+            cached = None
+        if isinstance(cached, dict) and cached.get("format") == VENTS_FORMAT:
+            return cached
     from coverengine.params.registry import Registry, resolve_model
 
     params = resolve_model(model_dir, {}, Registry.load(None), None)
@@ -431,5 +438,6 @@ def ensure_vents(model_dir: Path) -> Path | None:
             "vents": [],
             "warnings": [f"vents not placed in 3D: {exc}"],
         }
-    out.write_text(json.dumps(vents, indent=1) + "\n", encoding="utf-8")
-    return out
+    if write:
+        out.write_text(json.dumps(vents, indent=1) + "\n", encoding="utf-8")
+    return vents
