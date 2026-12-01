@@ -496,9 +496,12 @@ def _cmd_drape(args: argparse.Namespace) -> int:
 
     cover_json = args.model / "cover.json"
     params = resolve_params(args, cover_json if cover_json.is_file() else None)
-    r = drape.simulate(
-        args.model, params, log=print if args.verbose else lambda *_: None, use_ai=not args.no_ai
-    )
+    log = print if args.verbose else lambda *_: None
+    r = drape.simulate(args.model, params, log=log, use_ai=not args.no_ai, force=args.force)
+    if r.get("reused"):  # nothing it depends on changed (ADR-162)
+        print("drape: unchanged, reused (--force to calculate again)")
+    elif r.get("because"):
+        print(f"drape: calculated ({r['because']})")
     print(drape.summary(r))
     ai = r.get("ai") or {}
     if ai.get("verdict"):
@@ -867,6 +870,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("model", type=Path, help="model directory (after cover flatten)")
     p.add_argument("--verbose", action="store_true", help="show the progress")
     p.add_argument("--no-ai", action="store_true", help="without the AI's verdict")
+    p.add_argument(
+        "--force", action="store_true", help="calculate even when nothing it depends on changed"
+    )
     _add_param_args(p)
     p.set_defaults(handler=_cmd_drape)
 

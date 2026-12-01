@@ -38,7 +38,8 @@ LONG_STEPS = {"drape"}  # a job of only these runs in the second queue
 DRAPE_WORKERS = 4  # drapes side by side (one core each; the server has 8)
 
 
-CACHED = ("hull", "cut", "flatten", "export")  # steps that skip themselves when unchanged
+# steps that skip themselves when unchanged (ADR-080; the drape by its fingerprint, ADR-162)
+CACHED = ("hull", "cut", "flatten", "export", "drape")
 FINISHED = ("done", "failed", "interrupted")  # a job in one of these never changes again
 # this server process: a job names the process that runs it, so a start-up only interrupts the
 # jobs of a server that is gone (ADR-129)

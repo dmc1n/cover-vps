@@ -89,13 +89,19 @@ def seam_hinges(faces: NDArray[np.int64], piece: NDArray[np.int64], hinges: Any)
 def run(
     c: Any, colliders: list[trimesh.Trimesh], params: EffectiveParams, log: Any = print
 ) -> tuple[list[Any], dict[str, Any]]:
-    """The fall with Style3D: the frames (positions, mm) and how long it took."""
+    """The fall with Style3D: the frames (positions, mm) and how long it took, in phases
+    (`timing`: loading Newton and Warp, building the model, the first frame with Warp's kernel
+    compilation, the other frames; ADR-162)."""
+    import time
+
+    t_start = time.time()
     import newton
     import warp as wp
     from newton.solvers import style3d
 
     wp.config.quiet = True
     wp.init()
+    t_loaded = time.time()
     if c.flat is None:
         raise ValueError("the cloth has no flat pieces (drape.cloth makes them)")
     thick = _p(params, "drape.thickness_mm") / MM_PER_M
@@ -163,6 +169,8 @@ def run(
     control = model.control()
     pipeline = newton.CollisionPipeline(model)
     contacts = pipeline.contacts()
+    t_built = time.time()
+    t_first = t_built
 
     fps = _p(params, "drape.steps_per_second")
     sub = int(params["drape.style3d_substeps"])
@@ -183,6 +191,8 @@ def run(
             s0.clear_forces()
             solver.step(s0, s1, control, contacts, dt)
             s0, s1 = s1, s0
+        if step == 0:
+            t_first = time.time()  # the first frame: Warp compiles its kernels here
         if step >= steps and s0.particle_qd is not None:
             s0.particle_qd.assign(s0.particle_qd.numpy() * keep)
         if (step + 1) % every == 0:
@@ -202,4 +212,10 @@ def run(
         "settled_frames": max(0, step + 1 - steps),
         "at_rest": rested,
         "end_speed_mm_s": round(speed, 1),
+        "timing": {
+            "load_s": round(t_loaded - t_start, 1),
+            "build_s": round(t_built - t_loaded, 1),
+            "first_frame_s": round(t_first - t_built, 1),
+            "frames_s": round(time.time() - t_first, 1),
+        },
     }

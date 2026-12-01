@@ -19,9 +19,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from coverengine import audit, drape, drape_gpu
+from coverengine import audit, drape, drape_cache, drape_gpu, stepcache
 from coverengine.params import Registry
 from coverengine.staging import guard_staging_output
+
+# the drape's fingerprint here (ADR-162): every value of these, besides what the GPU read
+STAMPED = ("drape.", "rain.", "flatten.")
 
 
 def main() -> int:
@@ -65,8 +68,14 @@ def main() -> int:
         results = drape_gpu.run_many([(c, ms) for _, c, ms in jobs], params, print)
         for (d, c, ms), (frames, extra) in zip(jobs, results, strict=True):
             try:
+                now = drape_cache.inputs(d, ms)
+                before = stepcache.snapshot(d)
+                read = set(extra.pop("params_read", ())) | {
+                    k for k in params.flat() if k.startswith(STAMPED)
+                }  # what the GPU read and what the measures and the rain read here
                 rep = drape.finish(d, c, ms, frames, extra, params, print, use_ai=not a.no_ai,
                                    t0=time.time() - float(extra.get("gpu_s", 0)))  # fmt: skip
+                drape_cache.stamp(d, now, params, read, stepcache.written(before, d))  # ADR-162
                 chk = audit.drape_checks(d, params)
                 ok = bool(chk and chk[0]["ok"])
                 detail = chk[0]["detail"] if chk else ""

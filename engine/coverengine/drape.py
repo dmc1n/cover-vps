@@ -266,17 +266,54 @@ def _colliders(model_dir: Path) -> list[trimesh.Trimesh]:
 
 
 def simulate(
-    model_dir: Path, params: EffectiveParams, log: Any = print, use_ai: bool = True
+    model_dir: Path,
+    params: EffectiveParams,
+    log: Any = print,
+    use_ai: bool = True,
+    force: bool = False,
 ) -> dict[str, Any]:
+    """The drape of a model folder, or the last one when nothing it depends on changed
+    (drape_cache, ADR-162; `force` always calculates). The report says which: `reused`."""
+    from coverengine import drape_cache, stepcache
+
     t0 = time.time()
-    c = cloth(model_dir, params)
     meshes = _colliders(model_dir)
-    if str(params["drape.engine"]) == "style3d":  # Newton's garment solver (ADR-058)
-        frames, extra = _style3d(c, meshes, params, log)
-        return finish(model_dir, c, meshes, frames, extra, params, log, use_ai, t0)
-    frames, report = run(c, Contact(meshes), params, log)
-    report["engine"] = "own"
-    return finish(model_dir, c, meshes, frames, report, params, log, use_ai, t0, measured=True)
+    now = drape_cache.inputs(model_dir, meshes)
+    why: str | None = "--force"
+    if not force:
+        why, doc = drape_cache.why_not(model_dir, params, now)
+        if why is None:
+            return _reused(model_dir, doc, params, log, use_ai)
+    before = stepcache.snapshot(model_dir)
+    with stepcache.reading() as read:
+        c = cloth(model_dir, params)
+        prep_s = round(time.time() - t0, 1)
+        if str(params["drape.engine"]) == "style3d":  # Newton's garment solver (ADR-058)
+            frames, extra = _style3d(c, meshes, params, log)
+            extra.setdefault("timing", {})["prep_s"] = prep_s
+            report = finish(model_dir, c, meshes, frames, extra, params, log, use_ai, t0)
+        else:
+            frames, report = run(c, Contact(meshes), params, log)
+            report.update(engine="own", timing={"prep_s": prep_s})
+            report = finish(
+                model_dir, c, meshes, frames, report, params, log, use_ai, t0, measured=True
+            )
+    drape_cache.stamp(model_dir, now, params, read, stepcache.written(before, model_dir))
+    report["because"] = why
+    return report
+
+
+def _reused(
+    model_dir: Path, doc: dict[str, Any], params: EffectiveParams, log: Any, use_ai: bool
+) -> dict[str, Any]:
+    """The last drape, as its report; the AI's verdict asked for when it has none yet."""
+    report = {k: v for k, v in doc.items() if k not in ("faces", "fingerprint", "outputs")}
+    if use_ai and not (report.get("ai") or {}).get("verdict"):
+        report["ai"] = verdict(model_dir, report, params)
+        doc["ai"] = report["ai"]
+        (model_dir / DRAPE_JSON).write_text(json.dumps(doc) + "\n", encoding="utf-8")
+    report["reused"] = True
+    return report
 
 
 def _style3d(
@@ -287,7 +324,11 @@ def _style3d(
 
     if str(params["drape.gpu"]) == "modal" and drape_gpu.configured():
         try:
-            return drape_gpu.run(c, meshes, params, log)
+            frames, extra = drape_gpu.run(c, meshes, params, log)
+            # what the GPU read counts as read here (the drape's fingerprint, ADR-162)
+            if EffectiveParams.track is not None:
+                EffectiveParams.track.update(extra.pop("params_read", ()))
+            return frames, extra
         except Exception as exc:  # noqa: BLE001 - the GPU is a speed-up, never a must
             log(f"the GPU did not answer ({exc}); on this server instead")
     return drape_style3d.run(c, meshes, params, log)
@@ -306,6 +347,7 @@ def finish(
     measured: bool = False,
 ) -> dict[str, Any]:
     """After the fall (here or on a GPU): measure it, write drape.*, the rain on it, the AI."""
+    t1 = time.time()
     if measured:
         report = extra
     else:
@@ -314,16 +356,23 @@ def finish(
     report["run_s"] = round(time.time() - (t0 or time.time()), 1)
     write(model_dir, c, frames, report)
     picture(model_dir, c, frames[-1])
+    t2 = time.time()
     # then the rain on the cover as it lies (ADR-057): where water would collect
     from coverengine import rain
 
     log("rain on the draped cover ...")
     wet = rain.simulate(model_dir, params, use_ai=use_ai, surface="drape")
     report["wet"] = wet_summary(wet)
+    t3 = time.time()
     if use_ai:
         report["ai"] = verdict(model_dir, report, params)
+    # where the time went (ADR-162): the measures and drape.* written, the rain, the AI
+    report.setdefault("timing", {}).update(
+        output_s=round(t2 - t1, 1), rain_s=round(t3 - t2, 1), ai_s=round(time.time() - t3, 1),
+        total_s=round(time.time() - (t0 or t1), 1),
+    )  # fmt: skip
     doc = json.loads((model_dir / DRAPE_JSON).read_text(encoding="utf-8"))
-    doc.update({k: report[k] for k in ("wet", "ai") if k in report})
+    doc.update({k: report[k] for k in ("wet", "ai", "timing") if k in report})
     (model_dir / DRAPE_JSON).write_text(json.dumps(doc) + "\n", encoding="utf-8")
     return report
 
