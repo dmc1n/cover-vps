@@ -517,7 +517,8 @@ def create_app(
     @app.post("/api/models/{model_id}/approval-request")
     def ask_approval(model_id: str, request: Request) -> dict[str, Any]:
         """A built cover to the Desk, ready for approval, and a mail to the Desk's approvers
-        with a link to its card (ADR-128)."""
+        with a link to its card (ADR-128), through the outbox, so a mail server that is down for
+        a moment delays it instead of losing it (ADR-129, ADR-163)."""
         from coverengine.params import Registry
 
         from coverapi import mailer
@@ -528,7 +529,9 @@ def create_app(
         desk.send(d, user, store.root / "learning", "approval asked from the cover's page")
         params = Registry.load(None).resolve()
         base = str(auth.setting(PUBLIC_URL_KEY, DEFAULT_PUBLIC_URL)).rstrip("/")
-        sent, skipped = [], []
+        sent: list[str] = []
+        queued: list[str] = []
+        skipped: list[str] = []
         for u in auth.users():
             if not (u.active and u.email and desk.approver(u, params)):
                 continue
@@ -536,16 +539,17 @@ def create_app(
                 skipped.append(u.username)
                 continue
             try:
-                mailer.send(
+                row = mailer.queue(
                     auth, u.email, f"Please approve the cover {model_id} on the Desk",
                     f"Hello {u.name},\n\n{user.name} asks you to approve {model_id} on the Desk:"
-                    f"\n\n{base}/#/work/desk/{model_id}\n",
+                    f"\n\n{base}/#/work/desk/{model_id}\n", "approval",
                 )  # fmt: skip
-                sent.append(u.username)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001 - the outbox itself failed: nothing will follow
                 skipped.append(u.username)
-        auth.log(user, "approval asked", {"model": model_id, "mailed": sent})
-        return {"mailed": sent, "not_mailed": skipped}
+                continue
+            (sent if mailer.is_sent(auth, row) else queued).append(u.username)
+        auth.log(user, "approval asked", {"model": model_id, "mailed": sent, "queued": queued})
+        return {"mailed": sent, "queued": queued, "not_mailed": skipped}
 
     @app.get("/api/models/{model_id}/approved/{name}")
     def approved_file(model_id: str, name: str) -> FileResponse:

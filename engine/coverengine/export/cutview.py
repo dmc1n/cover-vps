@@ -82,7 +82,8 @@ class Drawing:
 
 
 def fingerprint(data: bytes) -> str:
-    """As coverapi.desk.file_fingerprint: what a Desk approval records (ADR-120)."""
+    """What a Desk approval records (ADR-120); coverapi.desk.file_fingerprint and the gate's
+    migration use this one (ADR-163)."""
     return hashlib.sha256(data).hexdigest()[:20]  # param-ok: the Desk's fingerprint length
 
 

@@ -384,6 +384,7 @@ sudo systemctl restart cover-web            the app as a service (runs ~/release
 make backup     the data directory to ~/backups (5 kept, room checked first; R2 when COVER_BACKUP_REMOTE is set, a failed copy
                 is FAILED in last_backup.txt, ADR-129); scripts/housekeeping.sh [--dry-run] daily (safety copies > 14 days,
                 releases beyond 8, scratch and merged agent worktrees unchanged for 7 days: scripts/tmp_clean.py, ADR-153)
+scripts/rounds/run.sh daily|weekly (cron)   Claude Code's rounds without a session: 18:30 daily, Mondays 07:00 (ADR-163)
 scripts/watchdog.py (cron, 10 min)          one mail per problem (kind + subject): at the start, a reminder a day at most,
                                              "opgelost" when resolved; through the outbox; <data>/watchdog.json; admins see
                                              the open ones as a red banner (GET /api/admin/problems, ADR-153)

@@ -405,9 +405,11 @@ def is_arrangement(d: Path) -> bool:
 
 
 def file_fingerprint(f: Path) -> str | None:
-    import hashlib
+    """One definition of the Desk's fingerprint (ADR-120, ADR-163): the engine's, which the
+    Cutting file view uses too."""
+    from coverengine.export.cutview import fingerprint
 
-    return hashlib.sha256(f.read_bytes()).hexdigest()[:20] if f.is_file() else None
+    return fingerprint(f.read_bytes()) if f.is_file() else None
 
 
 def cut_fingerprint(d: Path) -> str | None:

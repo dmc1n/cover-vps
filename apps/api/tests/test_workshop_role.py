@@ -209,3 +209,62 @@ def test_the_allow_list_names_only_known_routes() -> None:
     assert not workshop_may("POST", "/api/models/suns-chair/run")
     assert not workshop_may("DELETE", "/api/desk/suns-chair")
     assert desk.WORKER_ACTIONS == ("note", "fit")
+
+
+def test_an_approval_request_mail_waits_in_the_outbox_when_the_server_is_down(
+    app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-163: the approval request goes through the outbox (ADR-129): a mail server that is
+    down queues it for a retry instead of losing it, and the page says so."""
+    from coverapi import mailer
+
+    tries: list[str] = []
+
+    class DownSMTP:
+        def __init__(self, *a: Any, **k: Any) -> None:
+            pass
+
+        def __enter__(self) -> "DownSMTP":
+            return self
+
+        def __exit__(self, *a: Any) -> None:
+            pass
+
+        def starttls(self, **k: Any) -> None:
+            pass
+
+        def login(self, *a: Any) -> None:
+            pass
+
+        def send_message(self, msg: Any) -> dict[str, Any]:
+            tries.append(msg["To"])
+            raise mailer.smtplib.SMTPServerDisconnected("down")
+
+    monkeypatch.setattr(mailer.smtplib, "SMTP", DownSMTP)
+    app.state.auth.set_setting("mail", {"host": "smtp.example.com", "port": 587,
+                                        "security": "starttls", "username": "s",
+                                        "password": "p", "sender": "s@example.com"})  # fmt: skip
+    r = login(app, "rick").post("/api/models/suns-chair/approval-request")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["mailed"] == [] and "rens" in body["queued"] and body["not_mailed"] == []
+    assert "rens@example.com" in tries
+    import sqlite3
+
+    with sqlite3.connect(app.state.auth.path) as db:
+        kinds = {k for (k,) in db.execute("SELECT kind FROM mail_outbox WHERE status<>'sent'")}
+    assert "approval" in kinds
+
+
+def test_the_desks_fingerprint_is_unchanged_and_defined_once(tmp_path: Path) -> None:
+    """ADR-163: desk.file_fingerprint is the engine's fingerprint; recorded approvals (ADR-120)
+    stay valid: the same 20 hex characters of SHA-256 as before."""
+    import hashlib
+
+    from coverengine.export.cutview import fingerprint
+
+    f = tmp_path / "cut.dxf"
+    f.write_bytes(b"0\nSECTION\n0\nEOF\n")
+    want = hashlib.sha256(f.read_bytes()).hexdigest()[:20]
+    assert desk.file_fingerprint(f) == fingerprint(f.read_bytes()) == want
+    assert desk.file_fingerprint(tmp_path / "missing.dxf") is None

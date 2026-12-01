@@ -979,7 +979,9 @@ export const admin = {
 export const approvals = {
   ask: (id: string) =>
     send("POST", `/api/models/${id}/approval-request`).then((r) =>
-      json<{ mailed: string[]; not_mailed: string[] }>(r),
+      json<{ mailed: string[]; queued?: string[]; not_mailed: string[] }>(
+        r,
+      ),
     ),
 };
 

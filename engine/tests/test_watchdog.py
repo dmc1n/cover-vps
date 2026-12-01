@@ -138,3 +138,21 @@ def test_mails_go_through_the_outbox(wd: Any, tmp_path: Path, monkeypatch: Any) 
         "mailed"
     )
     assert queued == [(wd.ALERT_TO, "Cover Studio: x", "watchdog", "watchdog:x:1:start")]
+
+
+def test_a_stalled_or_failed_daily_round_is_a_problem(wd: Any, tmp_path: Path) -> None:
+    """ADR-163: the daily round (crontab, rounds.log) silent for more than a day, or failed."""
+    from datetime import datetime
+
+    assert "has not run yet" in wd.round_status(tmp_path)
+    (tmp_path / "rounds").mkdir()
+    log = tmp_path / "rounds" / "rounds.log"
+    now = datetime.fromisoformat("2026-12-02T18:40:00+01:00").timestamp()
+    log.write_text("2026-12-02T18:35:00+01:00 daily rc=0 /x.log\n")
+    assert wd.round_status(tmp_path, now) is None
+    log.write_text("2026-12-02T18:35:00+01:00 daily rc=124 /x.log\n")
+    assert "failed" in wd.round_status(tmp_path, now)
+    log.write_text(
+        "2026-11-28T18:35:00+01:00 daily rc=0 /x.log\n2026-11-30T07:00:00+01:00 weekly rc=0 /y\n"
+    )
+    assert "96 hours ago" in wd.round_status(tmp_path, now)

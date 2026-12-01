@@ -472,9 +472,13 @@ function ApprovalCard({
     setMsg("");
     try {
       const r = await approvals.ask(model.id);
+      const later = r.queued ?? [];
       setMsg(
-        r.mailed.length
-          ? `On the Desk; asked ${r.mailed.join(", ")} by mail.`
+        r.mailed.length || later.length
+          ? `On the Desk; asked ${[...r.mailed, ...later].join(", ")} by mail` +
+              (later.length
+                ? ` (the mail to ${later.join(", ")} is waiting for the mail server and is sent again by itself).`
+                : ".")
           : "On the Desk, ready for approval (no approver could be mailed).",
       );
       onChange();

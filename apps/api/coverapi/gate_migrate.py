@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import sqlite3
 import time
 from collections import Counter
@@ -147,7 +146,7 @@ def grandfather(d: Path, by_reason: str, *, who: str = "the studio", note: str) 
             "grandfathered": by_reason,
         }
         stamped = {
-            name: hashlib.sha256(p.read_bytes()).hexdigest()[:20]
+            name: desk.file_fingerprint(p)
             for name in approval.STAMPED
             if (p := d / approval.APPROVED_DIR / name).is_file()
         }

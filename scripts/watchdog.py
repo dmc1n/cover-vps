@@ -51,6 +51,9 @@ DISK_ARCHIVE_GB_DEFAULT = 5.0  # no archive yet: assume one of about this size
 DISK_CLEAR_MARGIN_GB = 5.0  # resolved only this far above the limit
 CERT_DAYS_MIN = 14
 BACKUP_HOURS_MAX = 26
+ROUND_HOURS_MAX = (
+    26  # the daily round (crontab, scripts/rounds/run.sh): one line in rounds.log a day
+)
 REBOOT_DAYS_MAX = 7
 REMIND_HOURS = 24
 CLEAR_RUNS = 2  # checks in a row without the problem before it is resolved
@@ -73,6 +76,29 @@ def backup_status(data: Path) -> dict[str, str]:
     elif "FAILED" in last.read_text(encoding="utf-8", errors="replace"):
         bad["backup"] = "the last backup failed: " + last.read_text(encoding="utf-8").strip()
     return bad
+
+
+def round_status(data: Path, now: float | None = None) -> str | None:
+    """The daily round stopped, or its last run failed (ADR-163: it stalled unseen from 28 Nov
+    2026 while it ran from a session's task instead of the crontab)."""
+    log = data / "rounds" / "rounds.log"
+    lines = [
+        x
+        for x in (log.read_text(encoding="utf-8").splitlines() if log.is_file() else [])
+        if " daily " in x
+    ]
+    if not lines:
+        return "the daily round has not run yet (crontab: scripts/rounds/run.sh daily)"
+    stamp, _, rest = lines[-1].partition(" ")
+    try:
+        age = ((now or time.time()) - datetime.fromisoformat(stamp).timestamp()) / 3600
+    except ValueError:
+        return f"rounds.log cannot be read: {lines[-1][:80]}"
+    if age > ROUND_HOURS_MAX:
+        return f"the daily round last ran {age:.0f} hours ago"
+    if "rc=0" not in rest:
+        return f"the daily round's last run failed: {rest[:120]}"
+    return None
 
 
 def disk_limit_gb(backups: Path = BACKUPS) -> float:
@@ -160,6 +186,9 @@ def checks(open_keys: set[str] | None = None) -> list[Problem]:
                 bad.append(("certificate", host, f"{host}'s certificate ends in {days} days"))
         except Exception as exc:  # noqa: BLE001
             bad.append(("certificate", host, f"{host}'s certificate cannot be read: {exc}"))
+    text = round_status(DATA)
+    if text:
+        bad.append(("round", "", text))
     for name, desc in backup_status(DATA).items():
         bad.append((name, "", desc))
     failed = subprocess.run(
