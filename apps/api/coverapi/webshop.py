@@ -107,7 +107,10 @@ def install(app: FastAPI, auth: Any, quotes_dir: Path, models_dir: Path) -> None
                 if secrets.compare_digest(k["hash"], hash_key(key)):
                     return f"key:{k['name']}"
             raise HTTPException(401, "unknown API key")
-        if auth.session_user(request.cookies.get(SESSION_COOKIE)) is not None:
+        user = auth.session_user(request.cookies.get(SESSION_COOKIE))
+        if user is not None:
+            if user.role == "workshop":  # the workshop sees no prices (ADR-128, ADR-164)
+                raise HTTPException(403, "the workshop login sees no prices")
             return "site"
         raise HTTPException(401, "an API key is needed (X-Api-Key)")
 

@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 ROLES = ("admin", "editor", "viewer", "workshop")
+APPROVER_ROLES = ("admin", "editor")  # who may be marked *may approve* (ADR-164)
 WORKSHOP = "workshop"  # the workshop's own login (owner, 13 Oct 2026, question 92; ADR-128)
 SESSION_COOKIE = "cover_session"
 TRUSTED_COOKIE = "cover_device"  # a device that passed the mailed code (TRUSTED_DAYS)
@@ -160,8 +161,8 @@ class User:
             return self.role == "admin"
         if right == "edit":
             return self.role in ("admin", "editor")
-        if right == "approve":
-            return self.can_approve and self.role != WORKSHOP
+        if right == "approve":  # approvers are editors or admins (owner, 1 Dec 2026, ADR-164)
+            return self.can_approve and self.role in APPROVER_ROLES
         return right == "view"
 
 
@@ -299,6 +300,8 @@ class Auth:
             raise AuthError(f"role must be one of {', '.join(ROLES)}", 400)
         if role == WORKSHOP and can_approve:
             raise AuthError("the workshop role never approves", 400)
+        if can_approve and role not in APPROVER_ROLES:
+            raise AuthError("an approver is an editor or an admin", 400)
         with self._lock, self._db() as db:
             try:
                 cur = db.execute(
@@ -324,6 +327,10 @@ class Auth:
             if changes.get("can_approve"):
                 raise AuthError("the workshop role never approves", 400)
             changes = {**changes, "can_approve": False}  # a workshop login never approves
+        elif changes.get("role", current.role) not in APPROVER_ROLES:
+            if changes.get("can_approve"):
+                raise AuthError("an approver is an editor or an admin", 400)
+            changes = {**changes, "can_approve": False}  # a viewer never approves (ADR-164)
         losing_admin = current.role == "admin" and (
             changes.get("role", "admin") != "admin" or changes.get("active") is False
         )

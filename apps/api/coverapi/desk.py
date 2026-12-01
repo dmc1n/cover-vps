@@ -322,8 +322,9 @@ WORKER_ACTIONS = ("note", "fit")  # what the workshop login does at the Desk (AD
 
 def approver(user: Any, params: Any) -> bool:
     """Approves, rejects, marks produced: an admin, a user marked *may approve*, or a name in
-    `desk.approvers`. Never the workshop login, whatever its name or flag (ADR-128)."""
-    if getattr(user, "role", None) == WORKSHOP_ROLE:
+    `desk.approvers`, and always an editor or admin: never the workshop login (ADR-128) and
+    never a viewer (owner, 1 Dec 2026, ADR-164), whatever its name or flag."""
+    if getattr(user, "role", None) not in ("admin", "editor"):
         return False
     if user.may("admin"):
         return True

@@ -81,6 +81,7 @@ def workshop_may(method: str, path: str) -> bool:
 TWO_FACTOR_KEY = "two_factor"  # a code by mail after the password (owner, 2 Oct 2026)
 CHANGING = ("POST", "PUT", "PATCH", "DELETE")
 PUBLIC_URL_KEY = "public_url"
+PRODUCE_PATH = re.compile(r"/api/admin/orders/\d+/produce")
 DEFAULT_PUBLIC_URL = "https://covers.suns.nu"
 # every address the studio answers on (ADR-157): the same app behind both, a login per host
 STUDIO_HOSTS = ("covers.suns.nu", "covers.s2dio.living")
@@ -267,6 +268,8 @@ def install(app: FastAPI, auth: Auth, required: bool) -> None:
             return True  # the front door checked its allow-list with the real method
         if path.startswith(("/api/admin/cms", "/api/admin/matches")):
             return user.may("edit")  # colleagues edit the site, answer matches (ADR-062, 064)
+        if PRODUCE_PATH.fullmatch(path):
+            return user.may("edit")  # Send to production: editors and admins (ADR-128, ADR-164)
         if path.startswith("/api/admin/"):
             return user.may("admin")
         if path.startswith("/api/questions"):

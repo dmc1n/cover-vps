@@ -60,7 +60,8 @@ end the codes still open.
 
 In **Settings → Users & rights**, **may approve** now means **approves at the Desk**
 (ADR-128). Admins and user names in `desk.approvers` may also approve
-([desk.md](desk.md)). **May approve** cannot be set for the **workshop** role.
+([desk.md](desk.md)). An approver is always an **editor** or an **admin**: **may approve**
+cannot be set for a **viewer** or the **workshop** role (ADR-164).
 
 The workshop login starts on **Work → Workshop**. It can comment with pictures on a Desk
 card, enter **Fits / Does not fit / Measured…**, answer its own questions and download

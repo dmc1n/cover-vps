@@ -267,6 +267,10 @@ def create_app(
             raise HTTPException(404, f"no file {name!r}")
         if name.endswith(".dxf"):  # a cutting-table file: only an approved cover (ADR-079, 128)
             desk.gate(d, model_id, request, name=name)
+        elif name == "cut.svg" and getattr(getattr(request.state, "user", None), "role",
+                                           None) == "viewer":  # fmt: skip
+            # the DXF's geometry at scale: viewers never see the cutting file (ADR-147, ADR-164)
+            raise HTTPException(403, "viewers do not see the cutting file")
         elif name.endswith(".svg") and getattr(getattr(request.state, "user", None), "role",
                                                None) == desk.WORKSHOP_ROLE:  # fmt: skip
             # the workshop login sees a cover's pieces as a flat drawing only where it may cut

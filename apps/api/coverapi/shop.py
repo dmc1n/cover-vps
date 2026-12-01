@@ -1549,7 +1549,7 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
     def learning(request: Request) -> dict[str, Any]:
         """Per match band: how many requests, how often a colleague changed the proposal, and
         how the delivered covers fit (the customers' answers, returns)."""
-        require(request, "edit")
+        require(request, "admin")  # Shop → Requests is the admins' (ADR-164)
         with sqlite3.connect(auth.path) as db:
             db.row_factory = sqlite3.Row
             reqs = [dict(x) for x in db.execute("SELECT * FROM match_requests")]
@@ -1699,7 +1699,7 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
 
     @app.get("/api/admin/feedback")
     def feedback(request: Request) -> dict[str, Any]:
-        require(request, "edit")
+        require(request, "admin")  # customers' answers and photos (ADR-164)
         with sqlite3.connect(auth.path) as db:
             db.row_factory = sqlite3.Row
             # the cover the order was cut from, for Work → Workshop (ADR-124), whatever its age
@@ -1710,7 +1710,7 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
 
     @app.get("/api/admin/feedback/photo/{name}")
     def feedback_photo(name: str, request: Request) -> Response:
-        require(request, "edit")
+        require(request, "edit")  # also on Work → Workshop's fits (ADR-124)
         if not re.fullmatch(r"order-\d+\.(jpg|png|webp)", name) or not (photos / name).is_file():
             raise HTTPException(404, "no such photo")
         media = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[
@@ -1871,7 +1871,7 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
 
     @app.get("/api/admin/orders")
     def orders(request: Request) -> dict[str, Any]:
-        require(request, "edit")
+        require(request, "admin")  # customers' details and order tokens: Shop → Orders (ADR-164)
         with sqlite3.connect(auth.path) as db:
             db.row_factory = sqlite3.Row
             rows = [dict(r) for r in db.execute("SELECT * FROM orders ORDER BY id DESC LIMIT 300")]
@@ -1881,7 +1881,7 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
 
     @app.put("/api/admin/orders/{oid}")
     def change_order(oid: int, request: Request, req: dict[str, Any]) -> dict[str, Any]:
-        user = require(request, "edit")
+        user = require(request, "admin")  # Shop → Orders is the admins' (ADR-164)
         status = str(req.get("status", ""))
         if status not in STATUSES:
             raise HTTPException(400, f"status: one of {', '.join(STATUSES)}")
