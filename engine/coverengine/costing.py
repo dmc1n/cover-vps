@@ -148,6 +148,9 @@ def default_price_set(params: EffectiveParams) -> dict[str, Any]:
                 "currency": "EUR",
             },
         ],
+        # the cost price = the BOM (fabric, components) + this % on it; the channels' margins come
+        # after (owner, 1 Dec 2026, ADR-158)
+        "cost": {"materials_markup_pct": _p(params, "quote.materials_markup_pct")},
         "labour": {
             # in the cost price, or the minutes as information only (owner, 1 Dec 2026, ADR-158)
             "in_cost": bool(params["quote.labour_in_cost"]),
@@ -339,6 +342,9 @@ def validate(ps: Any) -> list[str]:
     money("labour rate", lab.get("rate"), lab.get("currency"))
     if not isinstance(lab.get("in_cost", True), bool):
         errs.append("labour: in the cost price, yes or no")
+    mm = (ps.get("cost") or {}).get("materials_markup_pct", 0.0)
+    if not _num(mm) or mm < 0:
+        errs.append("markup on materials: a percentage, 0 or more")
     for kind, rows in (
         ("component", ps.get("components") or []),
         ("operation", lab.get("operations") or []),
@@ -405,6 +411,7 @@ def normalised(ps: dict[str, Any]) -> dict[str, Any]:
                     "idr_per_eur",
                     "roll_width_mm",
                     "waste_pct",
+                    "materials_markup_pct",
                 ) and isinstance(v, str):
                     try:
                         d[k] = float(v.replace(",", "."))
@@ -589,6 +596,24 @@ def costing(
                     ps,
                 )
             )
+    materials = sum(x["eur"] for x in lines)
+    # a set from before ADR-158 has no markup on materials: its cost price is the BOM (+ labour)
+    mm = float((ps.get("cost") or {}).get("materials_markup_pct", 0.0))
+    if mm:
+        extra = materials * mm / PERCENT
+        lines.append(
+            _line(
+                "markup",
+                "materials_markup",
+                f"Markup on materials ({mm:g} %)",
+                1.0,
+                "x",
+                round(extra, CENTS),
+                "EUR",
+                ps,
+                f"{mm:g} % of the materials, € {materials:,.2f}",
+            )
+        )
     lab = ps["labour"]
     # a set from before ADR-158 has no switch: it counted labour, and keeps doing so
     labour_in_cost = bool(lab.get("in_cost", True))
@@ -618,7 +643,7 @@ def costing(
     cost = round(sum(x["eur"] for x in lines), CENTS)
     sums = {
         s: round(sum(x["eur"] for x in lines if x["section"] == s), CENTS)
-        for s in ("fabric", "component", "labour")
+        for s in ("fabric", "component", "markup", "labour")
     }
     channels: dict[str, Any] = {}
     for name, ch in ps["channels"].items():
@@ -676,6 +701,9 @@ def costing(
         "lines": lines,
         "fabric_eur": sums["fabric"],
         "components_eur": sums["component"],
+        "materials_eur": round(sums["fabric"] + sums["component"], CENTS),
+        "materials_markup_pct": mm,
+        "materials_markup_eur": sums["markup"],
         "labour_eur": sums["labour"],
         "labour_minutes": round(minutes, 1),
         "labour_in_cost": labour_in_cost,

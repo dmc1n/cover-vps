@@ -69,6 +69,7 @@ def price_set() -> dict[str, Any]:
             "EUR",
         )
     ps["labour"]["in_cost"] = True  # the labour maths below; ADR-158 has it off by default
+    ps["cost"]["materials_markup_pct"] = 0.0  # and no markup on materials (ADR-158: 40 %)
     ps["labour"]["rate"], ps["labour"]["currency"] = 600000.0, "IDR"  # = 40 EUR an hour
     minutes = {"cut_setup": 10, "piece": 6, "seam": 3, "vent": 10, "hem": 2, "pack": 9}
     for op in ps["labour"]["operations"]:
@@ -105,21 +106,31 @@ def price_set() -> dict[str, Any]:
     return ps
 
 
-def test_a_price_is_a_markup_on_the_materials_by_default(model: Path) -> None:
-    """ADR-158 (owner, 1 Dec 2026): the cost price is the cover's BOM, fabric and components;
-    labour's minutes are counted as information, never priced. A set from before the switch
-    keeps counting labour."""
-    assert costing.default_price_set(PARAMS)["labour"]["in_cost"] is False
+def test_the_cost_price_is_the_bom_plus_a_markup_on_materials(model: Path) -> None:
+    """ADR-158 (owner, 1 Dec 2026): the cost price is the cover's BOM, fabric and components,
+    plus 40 % on it; the channels' margins come after. Labour's minutes are counted as
+    information, never priced. A set from before the decision keeps labour and no markup."""
+    d = costing.default_price_set(PARAMS)
+    assert d["labour"]["in_cost"] is False
+    assert d["cost"]["materials_markup_pct"] == PARAMS["quote.materials_markup_pct"]
     f = costing.model_facts(model, PARAMS)
     ps = price_set()
     ps["labour"]["in_cost"] = False
+    ps["cost"]["materials_markup_pct"] = 40.0
     c = costing.costing(f, ps, "test-model")
-    assert {x["section"] for x in c["lines"]} == {"fabric", "component"}
+    assert {x["section"] for x in c["lines"]} == {"fabric", "component", "markup"}
     assert c["labour_eur"] == 0 and c["labour_minutes"] == 80 and c["labour_in_cost"] is False
-    assert c["cost_eur"] == pytest.approx(88.0 + 15.0 + 6.25)
+    bom = 88.0 + 15.0 + 6.25
+    assert c["materials_eur"] == pytest.approx(bom)
+    assert c["materials_markup_eur"] == pytest.approx(bom * 0.4, abs=0.01)
+    assert c["cost_eur"] == pytest.approx(bom * 1.4, abs=0.01)
+    # B2C: 100 % markup on the landed cost, which starts from this cost price
+    assert c["channels"]["b2c"]["landed_eur"] > c["cost_eur"]
     old = copy.deepcopy(ps)
     del old["labour"]["in_cost"]
-    assert costing.costing(f, old, "test-model")["labour_eur"] == pytest.approx(53.34)
+    del old["cost"]
+    legacy = costing.costing(f, old, "test-model")
+    assert legacy["labour_eur"] == pytest.approx(53.34) and legacy["materials_markup_eur"] == 0
     ps["labour"]["in_cost"] = "no"
     assert "labour: in the cost price, yes or no" in costing.validate(ps)
 

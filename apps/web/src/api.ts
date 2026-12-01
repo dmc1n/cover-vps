@@ -1034,6 +1034,8 @@ export interface PriceSet {
   exchange: { idr_per_eur: number; date: string; note: string };
   fabrics: Fabric[];
   components: Component[];
+  /** cost price = BOM + this % (ADR-158); absent: no markup */
+  cost?: { materials_markup_pct: number };
   labour: {
     /** in the cost price, or the minutes as information only (ADR-158); absent: in it */
     in_cost?: boolean;
@@ -1129,6 +1131,9 @@ export interface Costing {
   labour_eur: number;
   labour_minutes: number;
   labour_in_cost?: boolean;
+  materials_eur?: number;
+  materials_markup_pct?: number;
+  materials_markup_eur?: number;
   cost_eur: number;
   cost_idr: number;
   channels: Record<string, ChannelPrice>;

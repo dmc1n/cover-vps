@@ -394,6 +394,11 @@ export function Prices({
               Materials
             </h2>
             <Materials {...ctx} />
+            <h2 className="set-h2" id="cost-price">
+              <Icon name="costs" />
+              Cost price
+            </h2>
+            <CostPrice {...ctx} />
             <h2 className="set-h2" id="labour">
               <Icon name="workshop" />
               Labour
@@ -1058,6 +1063,64 @@ function Materials(ctx: Ctx) {
               {cst.labour_in_cost !== false && (
                 <>labour {eur(cst.labour_eur)} </>
               )}
+              = cost price <b>{eur(cst.cost_eur)}</b>.
+            </p>
+          )}
+        </Example>
+      </section>
+    </>
+  );
+}
+
+// ---- Cost price (ADR-158) -----------------------------------------------------------------------
+
+function CostPrice(ctx: Ctx) {
+  const { doc, update, edit } = ctx;
+  const pct = doc.cost?.materials_markup_pct ?? 0;
+  return (
+    <>
+      <Intro>
+        <Info label="About this part">
+          <p>
+            <b>From the BOM to the cost price.</b> Every cover's materials
+            (fabric with its waste, and its components) are its <b>BOM</b>. The
+            cost price is the BOM plus this percentage, which pays for the work
+            and the workshop. The B2B and B2C margins on <i>Price rules</i> come
+            after, on this cost price.
+          </p>
+        </Info>
+      </Intro>
+      <section className="card">
+        <div className="fields">
+          <Field
+            label="Markup on materials (%)"
+            help="Cost price = BOM × (1 + this %). Example: a BOM of € 200 with 40 % is a cost price of € 280."
+          >
+            <Num
+              value={pct}
+              edit={edit}
+              label="markup on materials"
+              onChange={(v) =>
+                update(
+                  (d) => void (d.cost = { ...d.cost, materials_markup_pct: v }),
+                )
+              }
+            />{" "}
+            %
+          </Field>
+        </div>
+        <Example {...ctx}>
+          {(cst) => (
+            <p>
+              {cst.name} ({facts(cst)}): BOM{" "}
+              <b>
+                {eur(cst.materials_eur ?? cst.fabric_eur + cst.components_eur)}
+              </b>{" "}
+              + {num(cst.materials_markup_pct ?? 0, 1)} % ={" "}
+              {eur(cst.materials_markup_eur ?? 0)}
+              {cst.labour_in_cost !== false && (
+                <> + labour {eur(cst.labour_eur)}</>
+              )}{" "}
               = cost price <b>{eur(cst.cost_eur)}</b>.
             </p>
           )}
@@ -2088,8 +2151,8 @@ function CostingView({
           <dl className="terms">
             <dt>Cost price</dt>
             <dd>
-              Fabric + components (the BOM), + labour only when it is switched
-              on: what it costs to make.
+              Fabric + components (the BOM) + the markup on materials (+ labour
+              only when it is switched on): what it costs to make.
             </dd>
             <dt>Landed cost</dt>
             <dd>
@@ -2272,6 +2335,9 @@ export function CostingSheet({ c, qs }: { c: Costing; qs: string }) {
               Cost price{" "}
               <span className="muted">
                 (fabric {eur(c.fabric_eur)} · components {eur(c.components_eur)}
+                {c.materials_markup_eur
+                  ? ` · ${num(c.materials_markup_pct ?? 0, 1)} % on materials ${eur(c.materials_markup_eur)}`
+                  : ""}
                 {c.labour_in_cost === false
                   ? `; ${Math.round(c.labour_minutes)} min of work, not priced`
                   : ` · labour ${eur(c.labour_eur)}, ${Math.round(c.labour_minutes)} min`}
