@@ -290,6 +290,10 @@ drape:                           # the drape simulation: the sewn cover falling 
   style3d_substeps: 10           # solver steps per frame
   seam_bend_factor: 5.5          # to confirm: a sewn seam bends this many times less easily than the fabric
   merge_mm: 1.0                  # points of the cut closer than this become one point (no needle triangles)
+  cloth_scale: 1.0               # the drape's cloth triangles this many times the cut's edge length
+                                 # (hull.target_edge_length_mm): 1 = the cut's own mesh; 2 = a quarter of
+                                 # the triangles inside each piece, the seams and the hem keep every point
+                                 # (ADR-165)
   fabric_g_m2: 250               # Sunbrella Coverlast, 250 g/m2 +-5 % (Dickson, 2026-10-02)
   max_stretch_pct: 1.6           # to confirm: how far the woven fabric gives before it is tight
   stretch_stiffness: 3000.0      # the solver's weight on stretch, N/m: above the max_stretch_pct

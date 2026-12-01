@@ -117,3 +117,33 @@ def test_points_a_hair_apart_become_one() -> None:
     weld = drape._merge_close(np.arange(4), v3, faces, 1.0)
     assert weld[1] == weld[2] and len(set(weld.tolist())) == 3
     assert drape._merge_close(np.arange(4), v3, faces, 0.01).tolist() == [0, 1, 2, 3]
+
+
+def test_a_coarser_cloth_keeps_the_pieces_edge_and_the_cuts_points() -> None:
+    """ADR-165: drape.cloth_scale 2 gives about a quarter of the triangles; every point on the
+    piece's edge stays (both sides of a seam still meet, the hem stays), every point left is one
+    of the cut's (its place in 3D and in the flat piece unchanged), nothing turns over in the
+    flat piece, and the same input gives the same triangles."""
+    n = 31
+    g = np.linspace(0.0, 450.0, n)
+    uu, vv = np.meshgrid(g, g)
+    uv = np.column_stack([uu.ravel(), vv.ravel()])
+    ang = uv[:, 0] / 450.0 * np.pi / 2  # a quarter cylinder, 450 mm round, 450 mm high
+    r = 450.0 / (np.pi / 2)
+    v3 = np.column_stack([r * np.cos(ang), r * np.sin(ang), uv[:, 1]])
+    faces = []
+    for i in range(n - 1):
+        for j in range(n - 1):
+            a, b, c, d = i * n + j, i * n + j + 1, (i + 1) * n + j, (i + 1) * n + j + 1
+            faces += [[a, b, d], [a, d, c]]
+    f = np.array(faces, dtype=np.int64)
+    out = drape.coarser(v3, f, uv, 2.0)
+    assert len(out) <= len(f) // 3
+    mesh = trimesh.Trimesh(v3, f, process=False)
+    e = mesh.edges_sorted
+    edge = np.unique(e[trimesh.grouping.group_rows(e, require_count=1)])
+    assert set(edge.tolist()) <= set(np.unique(out).tolist())
+    sign = np.sign(drape._det(uv, f))
+    assert (sign == sign[0]).all() and (np.sign(drape._det(uv, out)) == sign[0]).all()
+    assert np.array_equal(out, drape.coarser(v3, f, uv, 2.0))
+    assert np.array_equal(drape.coarser(v3, f, uv, 1.0), f)  # the cut's own mesh
