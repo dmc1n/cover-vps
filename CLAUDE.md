@@ -378,6 +378,15 @@ cover-site "<what should change>" | --publish | --discard | --history | --transl
 scripts/release.sh v1.2.3 "what is new"     test, tag, build ~/releases/v1.2.3 and switch the app to it (ADR-053); a failed
                                              restart or health check switches back by itself and says so; the first service
                                              install (daemon-reload) is printed for a person (ADR-129)
+RELEASE_REGRESSION=1 [RELEASE_REGRESSION_SAMPLE=N] scripts/release.sh ...   first a sample of approved covers re-made
+                                             on a staging copy; an unexplained change refuses the release (off by default, ADR-161)
+COVER_DATA_DIR=~/cover-data uv run python scripts/regression_snapshot.py [--apply] [--only a,b]   every Desk-approved cover's
+                                             numbers (pieces, edges, seams, vents, roll) in <data>/regression/<id>.json; a new
+                                             Desk approval writes its own (coverapi.desk, never blocking it; ADR-161)
+COVER_DATA_DIR=~/cover-data uv run python scripts/regression_check.py --sample [N] | --all | --only a,b [--models STAGING]
+                                             approved covers re-made (flatten, export --force) with the current engine in
+                                             staging (default out/regression), compared within `regression.*`; report.json/.txt,
+                                             exit 1 on a change or failure; --accept MODEL --by NAME --why TEXT: a person only
 scripts/rollback.sh [v1.2.3 | --list]       back to the release before (or a chosen one) in seconds
 sudo systemctl restart cover-web            the app as a service (runs ~/releases/current); Caddy serves https://covers.suns.nu
                                              and https://covers.s2dio.living, the same studio (ADR-157, `security.STUDIO_HOSTS`)
@@ -470,7 +479,9 @@ The Desk's approval is the only approval (ADR-128: the cover page's definitive d
 retired; a Desk approval stamps sizes.pdf and cutting-list.pdf into approved/). Every cover's
 cutting-table DXF waits for it (`desk.gate_scope: all`; drawings, arrangements, SUNS, barbecues,
 orders). Desk approvals record the cut fingerprint (ADR-120); changed cuts return to waiting.
-Historical DXFs require an approved fingerprint. Earlier approvals are grandfathered lazily or
+Historical DXFs require an approved fingerprint. Every approval is also a regression reference
+(<data>/regression, ADR-161): an engine change that moves an approved cover's numbers shows in
+`scripts/regression_check.py` until a person accepts it. Earlier approvals are grandfathered lazily or
 with `uv run python scripts/desk_fingerprints.py --dry-run|--apply` (COVER_DATA_DIR/models).
 The workshop role's API access is an allow-list (`coverapi/security.py`): a new route stays closed
 to it until it is named there.

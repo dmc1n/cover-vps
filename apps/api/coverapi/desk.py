@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import re
 import threading
 import time
@@ -64,6 +65,8 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from coverapi.products_sheet import product_labels, products_card
+
+log = logging.getLogger("coverapi.desk")
 
 STATUSES = ("new", "ai-checked", "rejected", "approved", "produced")
 CATALOGUE = {"approved": "checked", "produced": "production", "rejected": "draft"}
@@ -827,13 +830,29 @@ def apply(d: Path, a: Action, user: Any, learning: Path) -> dict[str, Any]:
                 st["approved"]["stamped"] = approval.commit(prepared)
                 prepared = None
                 entry["stamped"] = sorted(st["approved"]["stamped"])
-                return _finish(d, a, st, before, entry, pictures, learning, set_info)
-            return _act(d, a, st, before, entry, pictures, rows, learning, who, now)
+                result = _finish(d, a, st, before, entry, pictures, learning, set_info)
+                approved = dict(st["approved"])
+            else:
+                return _act(d, a, st, before, entry, pictures, rows, learning, who, now)
     finally:
         if prepared is not None:
             from coverapi import approval
 
             approval.discard(prepared)
+    regression_snapshot(d, approved)
+    return result
+
+
+def regression_snapshot(d: Path, approved: dict[str, Any]) -> None:
+    """The approved cover becomes a regression reference (<data>/regression, ADR-161). Its
+    failure never undoes or blocks the approval: it is logged, and
+    scripts/regression_snapshot.py --apply makes it later."""
+    try:
+        from coverengine import regression
+
+        regression.record_approval(d, d.parent.parent, approved)
+    except Exception:  # noqa: BLE001 - whatever goes wrong, the approval stands
+        log.exception("regression snapshot of %s not written", d.name)
 
 
 def _refuse_approved(d: Path, st: dict[str, Any]) -> None:

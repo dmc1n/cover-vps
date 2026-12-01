@@ -56,8 +56,9 @@ def test_engine_has_no_default_literals() -> None:
     defaults = Registry.load().numeric_defaults()
     # the agent API's and the dealer embed's request limits (ADR-139, ADR-150) are read by the web
     # app only, never by the engine; their round numbers (600, 1000, 14) would otherwise flag
-    # every unrelated 600, 1000 or 14 here
-    web_only = ("limits.agent_", "limits.embed_")
+    # every unrelated 600, 1000 or 14 here; the regression check's job count and sample size
+    # (ADR-161) are read by scripts/regression_check.py only, never by the engine
+    web_only = ("limits.agent_", "limits.embed_", "regression.jobs", "regression.sample")
     for value in list(defaults):
         defaults[value] = [k for k in defaults[value] if not k.startswith(web_only)]
         if not defaults[value]:

@@ -413,3 +413,27 @@ def test_remarks_and_studio_changes_in_the_queue(app: Any, tmp_path: Path) -> No
     it = item()
     assert it["open_remark"] is False and it["last_change_time"] > it["last_remark_time"]
     same_as_script()
+
+
+def test_an_approval_writes_its_regression_snapshot(app: Any, tmp_path: Path) -> None:
+    """ADR-161: every Desk-approved cover becomes a regression reference in <data>/regression."""
+    rens = login(app, "rens")
+    r = rens.post("/api/desk/drawing-b", json={"action": "approve"})
+    assert r.json()["status"] == "approved"
+    snap = json.loads((tmp_path / "data" / "regression" / "drawing-b.json").read_text())
+    st = json.loads((tmp_path / "data" / "models" / "drawing-b" / "desk.json").read_text())
+    assert (
+        snap["approved"]["cut"] == st["approved"]["cut"]
+        and snap["approved"]["by"] == "Rens de Vries"
+    )
+    assert [p["name"] for p in snap["pieces"]] == ["top", "vent-hood"] and snap["piece_count"] == 5
+
+
+def test_a_failed_regression_snapshot_never_blocks_the_approval(
+    app: Any, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    (tmp_path / "data" / "models" / "drawing-d" / "finished.json").write_text("{}")
+    r = login(app, "rens").post("/api/desk/drawing-d", json={"action": "approve"})
+    assert r.status_code == 200 and r.json()["status"] == "approved"
+    assert not (tmp_path / "data" / "regression" / "drawing-d.json").exists()
+    assert "regression snapshot of drawing-d not written" in caplog.text

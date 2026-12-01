@@ -40,6 +40,7 @@ CASES = {
     "link_compare": ["--out", "LIVE"],
     "given_build": ["LIVE"],
     "fewer_build": ["LIVE"],
+    "regression_check": ["--all", "--models", "LIVE"],
 }
 OUT_OF_SCOPE = {
     "desk_fingerprints",
