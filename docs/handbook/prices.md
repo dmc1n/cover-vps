@@ -60,7 +60,12 @@ numbers asks first.
   colours) and components (vent set, cord per metre, elastic, balloon, frame, or your own), each
   with what it is counted per. *Labour*: the hourly rate (EUR or IDR) and the minutes per
   operation: cutting setup, per piece, per metre of seam, per vent, per metre of hem, packing.
-  Time one real cover and adjust the minutes until the live example matches. *Exchange rate*:
+  Time one real cover and adjust the minutes until the live example matches. *Cost price*:
+  the markup on materials and **Fabric metres from the nest** (ADR-166): off, a cover's metres
+  are its pieces laid as rectangles in rows (more than the cutting table uses); on, the pieces
+  nested on their real shape, as the cutting table does, so the waste % only covers the roll's
+  start and end (lower it with it, 3 % proposed). Switch it on in the draft, compare with
+  *Preview changes*, then publish. *Exchange rate*:
   rupiah per euro, with a date and a note; here you also switch off **indicative** once the real
   prices are in.
 - **Price rules:** per channel (B2C consumers, B2B Sunsit and dealers) the extra costs
@@ -76,7 +81,8 @@ numbers asks first.
 
 - **Fabric** (above the BOM): which fabric this cover is costed with, from the fabrics on
   *Costs* (ADR-159). An admin's choice goes into the draft, like a fixed price. The metres come
-  from the cover's own cut plan, scaled to the fabric's usable width; a piece wider than that
+  from the cover's own cut plan (rows, or the nest when that is on; the line under the BOM shows
+  both), scaled to the fabric's usable width; a piece wider than that
   width shows a warning (on that fabric the cover would need extra seams).
 - **Prices**: per channel the live price (B2C incl. VAT, B2B ex VAT, the other one small
   under it), *fixed price* or *calculated* (with the rule), the margin, and, when there is a

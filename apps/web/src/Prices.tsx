@@ -1121,6 +1121,29 @@ function CostPrice(ctx: Ctx) {
             %
           </Field>
         </div>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={doc.cost?.fabric_nested === true}
+            disabled={!edit}
+            onChange={(e) =>
+              update(
+                (d) =>
+                  void (d.cost = {
+                    materials_markup_pct: d.cost?.materials_markup_pct ?? 0,
+                    ...d.cost,
+                    fabric_nested: e.target.checked,
+                  }),
+              )
+            }
+          />{" "}
+          Fabric metres from the nest
+        </label>
+        <p className="help">
+          {doc.cost?.fabric_nested === true
+            ? "On: the fabric's metres come from the pieces nested on their real shape, as the cutting table does; the waste % on each fabric is then only the roll's start and end."
+            : "Off: the fabric's metres come from the pieces laid as rectangles in rows, which uses more fabric than the cutting table; the waste % comes on top."}
+        </p>
         <Example {...ctx}>
           {(cst) => (
             <p>
@@ -2306,12 +2329,17 @@ export function CostingSheet({ c, qs }: { c: Costing; qs: string }) {
         )}
       </div>
       <p className="muted">
-        {c.facts.piece} pieces · {c.facts.fabric_m?.toFixed(2)} m of roll in the
-        cut plan · {c.facts.seam_m?.toFixed(1)} m of seam ·{" "}
-        {c.facts.hem_m?.toFixed(1)} m of hem · {c.facts.vent} vents ·{" "}
-        {c.facts.cord_m?.toFixed(1)} m of cord · fabric {c.fabric.name} · 1 EUR
-        = {c.exchange.idr_per_eur.toLocaleString("en-GB")} IDR (
-        {c.exchange.date})
+        {c.facts.piece} pieces · {c.facts.fabric_m?.toFixed(2)} m of roll{" "}
+        {c.fabric_nested
+          ? "nested on the pieces' shape"
+          : "in the cut plan's rows"}
+        {!c.fabric_nested && c.facts.fabric_m_nest
+          ? ` (nested: ${c.facts.fabric_m_nest.toFixed(2)} m)`
+          : ""}{" "}
+        · {c.facts.seam_m?.toFixed(1)} m of seam · {c.facts.hem_m?.toFixed(1)} m
+        of hem · {c.facts.vent} vents · {c.facts.cord_m?.toFixed(1)} m of cord ·
+        fabric {c.fabric.name} · 1 EUR ={" "}
+        {c.exchange.idr_per_eur.toLocaleString("en-GB")} IDR ({c.exchange.date})
       </p>
       <table className="list costing-lines">
         <thead>

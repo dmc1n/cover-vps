@@ -398,6 +398,9 @@ scripts/rounds/run.sh daily|weekly (cron)   Claude Code's rounds without a sessi
 scripts/watchdog.py (cron, 10 min)          one mail per problem (kind + subject): at the start, a reminder a day at most,
                                              "opgelost" when resolved; through the outbox; <data>/watchdog.json; admins see
                                              the open ones as a red banner (GET /api/admin/problems, ADR-153)
+COVER_DATA_DIR=~/cover-data uv run python scripts/nest_fill.py [--only a,b] [--report OUT.json]   every cover's pieces nested
+                                             on their true shape into <data>/nest-cache (daily in housekeeping.sh); the costing
+                                             uses it when the price set's "Fabric metres from the nest" is on (ADR-166)
 COVER_DATA_DIR=~/cover-data uv run python scripts/nightly_check.py [--dry-run | --first-run] [--only a,b]   (cron 00:45)
                                              every cover's audit (no AI) and Desk fingerprint again, read-only on covers:
                                              <data>/nightly/<date>.json + latest.json; pass→fail per check is one question

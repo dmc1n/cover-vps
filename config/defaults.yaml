@@ -327,11 +327,14 @@ quote:                           # the webshop configurator's proposal and price
                                  # from the head down to the body (owner, 7 Oct 2026; to confirm)
   fabric_name: "Sunbrella Coverlast"  # the default fabric's name in the price set
   fabric_eur_per_m: 24.5         # to confirm: Coverlast purchase price per metre of roll (152 cm)
-  waste_pct: 12.5                # to confirm: cutting waste beyond the simple row layout
+  waste_pct: 12.5                # to confirm: cutting waste beyond the cut plan (the true-shape nest when
+                                 # it is made, ADR-166: then only the roll's start and end; owner to set, 3 proposed)
   labour_in_cost: false          # owner (1 Dec 2026, ADR-158): the cost price comes from the materials (the
                                  # cover's BOM: fabric and components); labour's minutes are information only
   materials_markup_pct: 40       # owner (1 Dec 2026, ADR-158): cost price = BOM + this %; the B2B and B2C
                                  # margins come after, on that cost price
+  fabric_nested: false           # the fabric's metres from the true-shape nest (nest.*, ADR-166) instead of
+                                 # the cut plan's rows; owner to switch on in the price set (draft first)
   labour_eur_per_hour: 42.5      # to confirm: sewing and cutting, per hour (only when labour_in_cost)
   minutes_cut_setup: 12.5        # to confirm: per cover, setting up the cutting table
   minutes_pack: 6.5              # to confirm: per cover, folding and packing
@@ -380,6 +383,14 @@ shipping:                        # the consumer shop's delivery cost by carrier 
 roll:
   width_mm: 1500
   usable_width_mm: 1480          # no panel wider than this in its narrowest orientation
+
+nest:                            # the costing's fabric length, nested on the pieces' true shape (ADR-166)
+  cell_mm: 10                    # raster of the estimate: finer is closer and slower
+  gap_mm: 10                     # to confirm with the machine's nesting file: space between pieces
+  angle_step_deg: 15             # pieces are turned in these steps (the fabric has no direction)
+  orders: 5                      # piece orders tried (largest, longest, then shuffled); the shortest wins
+  other_material: "vent-membrane"  # pieces cut from another material (the vent membrane is sling),
+                                 # comma separated name prefixes; not on the fabric roll
 
 flatten:
   solver: slim                   # slim | arap

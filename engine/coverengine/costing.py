@@ -154,7 +154,11 @@ def default_price_set(params: EffectiveParams) -> dict[str, Any]:
         ],
         # the cost price = the BOM (fabric, components) + this % on it; the channels' margins come
         # after (owner, 1 Dec 2026, ADR-158)
-        "cost": {"materials_markup_pct": _p(params, "quote.materials_markup_pct")},
+        "cost": {
+            "materials_markup_pct": _p(params, "quote.materials_markup_pct"),
+            # the fabric's metres from the true-shape nest, not the row layout (ADR-166)
+            "fabric_nested": bool(params["quote.fabric_nested"]),
+        },
         "labour": {
             # in the cost price, or the minutes as information only (owner, 1 Dec 2026, ADR-158)
             "in_cost": bool(params["quote.labour_in_cost"]),
@@ -358,6 +362,8 @@ def validate(ps: Any) -> list[str]:
     mm = (ps.get("cost") or {}).get("materials_markup_pct", 0.0)
     if not _num(mm) or mm < 0:
         errs.append("markup on materials: a percentage, 0 or more")
+    if not isinstance((ps.get("cost") or {}).get("fabric_nested", False), bool):
+        errs.append("fabric metres from the nest: yes or no")
     for kind, rows in (
         ("component", ps.get("components") or []),
         ("operation", lab.get("operations") or []),
@@ -580,8 +586,13 @@ def costing(
     lines: list[dict[str, Any]] = []
     fab = fabric_for(ps, colour, cover_fabric(ps, key, facts))
     metres = float(facts["fabric_m"])
+    # the true-shape nest when the price set says so and it was made (ADR-166)
+    nested = bool((ps.get("cost") or {}).get("fabric_nested")) and bool(facts.get("fabric_m_nest"))
+    if nested:
+        metres = float(facts["fabric_m_nest"])
     plan_m = metres
-    note = f"{plan_m:.2f} m in the cut plan (nesting estimate)"
+    how = "nested on the pieces' shape" if nested else "row layout"
+    note = f"{plan_m:.2f} m in the cut plan ({how})"
     # the plan is nested on the engine's roll; another fabric's usable width scales its metres
     # (ADR-159); a plan without its usable width compares the rolls' full widths (ADR-098)
     if facts.get("roll_usable_mm") and fab.get("usable_width_mm"):
@@ -592,7 +603,7 @@ def costing(
     if plan_width and abs(plan_width - fab_width) > 1:
         metres *= plan_width / fab_width
         note = (
-            f"{plan_m:.2f} m in the cut plan on {plan_width:g} mm usable, scaled to "
+            f"{plan_m:.2f} m in the cut plan ({how}) on {plan_width:g} mm usable, scaled to "
             f"{fab_width:g} mm"
         )
     warnings = []
@@ -735,7 +746,13 @@ def costing(
             "accessories": acc,
         }
     return {
-        "facts": {k: facts.get(k) for k in (*PER, "fabric_m2", "pieces_total") if k in facts},
+        "facts": {
+            **{k: facts.get(k) for k in (*PER, "fabric_m2", "pieces_total") if k in facts},
+            "fabric_m": round(plan_m, 3),
+            "fabric_m_rows": facts.get("fabric_m"),
+            "fabric_m_nest": facts.get("fabric_m_nest"),
+        },
+        "fabric_nested": nested,
         "fabric": {
             "code": fab["code"],
             "name": fab["name"],
@@ -783,10 +800,15 @@ def _narrowest(outline: Any) -> float:
     return 0.0 if best == math.inf else best
 
 
-def model_facts(model_dir: Path, params: EffectiveParams) -> dict[str, Any]:
+def model_facts(
+    model_dir: Path, params: EffectiveParams, nest_cache: Path | None = None
+) -> dict[str, Any]:
     """What a calculated cover consists of, from `finished.json` (the pieces as cut and the
     cut plan's roll length) and `hull.json` (balloons, frame). `params` are the model's own
-    (hem type, a middle cord)."""
+    (hem type, a middle cord). `fabric_m` is the cut plan's row layout, `fabric_m_nest` the
+    true-shape nest from `nest_cache` when it was made (ADR-166), else None."""
+    from coverengine.export import nest
+
     fin = json.loads((model_dir / "finished.json").read_text(encoding="utf-8"))
     pieces = fin.get("pieces") or []
     panels = [p for p in pieces if not str(p.get("name", "")).startswith("vent-")]
@@ -813,10 +835,15 @@ def model_facts(model_dir: Path, params: EffectiveParams) -> dict[str, Any]:
         support = json.loads(hull.read_text(encoding="utf-8")).get("support") or {}
     kind = str(support.get("kind") or "none")
     sheet = fin.get("sheet") or {}
+    rows_mm = float(sheet.get("roll_length_mm") or 0)
+    nested = nest.for_model(model_dir, params, nest_cache)
+    # a few rectangular pieces lie shorter in rows than in the raster: the shorter counts
+    nest_mm = min(float(nested["length_mm"]), rows_mm or float("inf")) if nested else None
     return {
         "piece": sum(int(p.get("quantity", 1)) for p in panels),
         "pieces_total": sum(int(p.get("quantity", 1)) for p in pieces),
-        "fabric_m": round(float(sheet.get("roll_length_mm") or 0) / MM_PER_M, 3),
+        "fabric_m": round(rows_mm / MM_PER_M, 3),
+        "fabric_m_nest": round(nest_mm / MM_PER_M, 3) if nest_mm is not None else None,
         "fabric_m2": round(
             sum(float(p.get("area_m2") or 0) * int(p.get("quantity", 1)) for p in pieces), 3
         ),

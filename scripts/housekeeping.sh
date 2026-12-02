@@ -9,7 +9,8 @@
 # - scratch older than TMP_DAYS (7) in cover-data/tmp-agents, cover-data/tmp-release and
 #   /tmp/pytest-of-$USER, keeping live processes' folders and the workspaces' reports, and the
 #   agents' git worktrees merged into main and unchanged for TMP_DAYS (scripts/tmp_clean.py,
-#   ADR-153; never forced).
+#   ADR-153; never forced);
+# - then the costing's true-shape nest of new and changed covers (scripts/nest_fill.py, ADR-166).
 # Prints what it removed and the space freed; --dry-run (or DRY_RUN=1) only prints.
 set -euo pipefail
 for arg in "$@"; do
@@ -47,6 +48,11 @@ COVER_DATA_DIR="$DATA" "$PY" "$REPO/scripts/quotes_clean.py" --data "$DATA" "${d
   echo "proposals: clean-up failed"
 "$PY" "$REPO/scripts/tmp_clean.py" --days "$TMP_DAYS" --repo "$REPO" "${dry[@]}" ||
   echo "scratch: clean-up failed"
+# the costing's true-shape nest of new and changed covers (ADR-166); writes only <data>/nest-cache
+if [ "${DRY_RUN:-0}" != 1 ]; then
+  COVER_DATA_DIR="$DATA" nice -n 15 "$PY" "$REPO/scripts/nest_fill.py" --workers 4 | tail -1 ||
+    echo "nest: fill failed"
+fi
 freed_mb=$(( ($(avail_kb) - before) / 1024 ))
 echo "$(date '+%Y-%m-%d %H:%M') housekeeping done; ${freed_mb} MB freed on the data disk;" \
   "$(df -h --output=avail "$DATA" | tail -1 | tr -d ' ') free"

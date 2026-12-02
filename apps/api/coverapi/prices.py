@@ -129,15 +129,18 @@ class Facts:
 
     def get(self, model_id: str) -> dict[str, Any] | None:
         from coverengine import costing
+        from coverengine.export import nest
         from coverengine.params.registry import Registry, resolve_model
 
         d = self.models / model_id
         fin = d / "finished.json"
         if not fin.is_file():
             return None
+        nests = nest.cache_dir(self.models)
         stamp = max(
             fin.stat().st_mtime,
             (d / "cover.json").stat().st_mtime if (d / "cover.json").is_file() else 0.0,
+            nests.stat().st_mtime if nests.is_dir() else 0.0,  # a nest made since (ADR-166)
         )
         hit = self._cache.get(model_id)
         if hit and hit[0] == stamp:
@@ -147,7 +150,7 @@ class Facts:
         except Exception:  # noqa: BLE001 - a broken cover.json: the company defaults
             params = Registry.load(None).resolve()
         try:
-            facts = costing.model_facts(d, params)
+            facts = costing.model_facts(d, params, nests)
         except (OSError, ValueError, KeyError, TypeError):
             return None
         facts["name"] = _name(d)

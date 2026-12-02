@@ -979,9 +979,7 @@ export const admin = {
 export const approvals = {
   ask: (id: string) =>
     send("POST", `/api/models/${id}/approval-request`).then((r) =>
-      json<{ mailed: string[]; queued?: string[]; not_mailed: string[] }>(
-        r,
-      ),
+      json<{ mailed: string[]; queued?: string[]; not_mailed: string[] }>(r),
     ),
 };
 
@@ -1039,7 +1037,11 @@ export interface PriceSet {
   fabrics: Fabric[];
   components: Component[];
   /** cost price = BOM + this % (ADR-158); absent: no markup */
-  cost?: { materials_markup_pct: number };
+  cost?: {
+    materials_markup_pct: number;
+    /** the fabric's metres from the true-shape nest, not the row layout (ADR-166) */
+    fabric_nested?: boolean;
+  };
   labour: {
     /** in the cost price, or the minutes as information only (ADR-158); absent: in it */
     in_cost?: boolean;
@@ -1129,6 +1131,8 @@ export interface Costing {
   sizes_cm?: Record<string, unknown>;
   facts: Record<string, number>;
   fabric: { code: string; name: string };
+  /** the metres came from the true-shape nest (ADR-166) */
+  fabric_nested?: boolean;
   lines: CostLine[];
   fabric_eur: number;
   components_eur: number;
