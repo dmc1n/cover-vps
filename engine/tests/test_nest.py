@@ -32,7 +32,7 @@ def _model(tmp_path: Path, pieces: list[dict[str, Any]], rows_mm: float) -> Path
 
 def test_two_pieces_narrower_than_half_the_roll_lie_side_by_side() -> None:
     cfg = nest.settings(PARAMS)
-    a = (cfg["usable_mm"] - 4 * cfg["gap_mm"]) / 2
+    a = (cfg["usable_mm"] - 4 * cfg["gap_mm"] - 4 * cfg["cell_mm"]) / 2  # the raster rounds up
     out = nest.nest([("panel", [*map(tuple, _rect(a, 1000.0))], 2)], cfg)  # type: ignore[list-item]
     assert out["pieces"] == 2 and out["too_wide"] == 0
     assert out["length_mm"] == pytest.approx(1000.0, abs=2 * cfg["cell_mm"] + cfg["gap_mm"])

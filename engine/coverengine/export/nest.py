@@ -42,7 +42,8 @@ HIT = 0.5  # param-ok: an overlap count from the FFT is an integer, rounded at t
 
 def settings(params: EffectiveParams) -> dict[str, Any]:
     return {
-        "usable_mm": float(params["roll.usable_width_mm"]),  # type: ignore[arg-type]
+        # the table's nesting width (ADR-168), else the roll's usable width
+        "usable_mm": float(params["nest.width_mm"] or params["roll.usable_width_mm"]),  # type: ignore[arg-type]
         "cell_mm": float(params["nest.cell_mm"]),  # type: ignore[arg-type]
         "gap_mm": float(params["nest.gap_mm"]),  # type: ignore[arg-type]
         "angle_step_deg": int(params["nest.angle_step_deg"]),  # type: ignore[call-overload]

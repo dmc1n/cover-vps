@@ -6234,3 +6234,55 @@ Measured (all covers, nest against rows): median 0.85, mean 0.84, the best 0.60;
 
 **Consequences.** config/defaults.yaml `nest.*` and `quote.fabric_nested`; tests engine/tests/test_nest.py. With the switch on, `waste_pct` means only the roll's start and end (3 % proposed to the owner; the default stays 12.5 until the owner sets it). Better alternative, not built: the cutting table's nester itself, or a polygon nester (no-fit polygons), if the raster's estimate stays more than a few percent above the machine.
 
+
+## ADR-168 — The nest calibrated on the cutting table's own nest of one S46: no gap, 1470 mm wide (3 Dec 2026)
+
+**Context.** The owner sent the cutting table's nests of S46 (Aspen corner 45), as the workshop
+makes it now (Wahab's pattern). The owner says this pattern is better than the studio's.
+
+| Nest | Width | Length |
+|---|---|---|
+| One cover | 1470 mm | 4656 mm |
+| A batch (20 of each piece) | 1440 mm | 79089 mm |
+
+The pieces were taken from the one-cover PDF (Nitro, 1:13): the inside of every piece's outer
+cut line, rasterised at 1 mm. There are 15 pieces with 5.47 m² in all:
+
+- one curved top;
+- two rectangles and two slanted skirts with vents;
+- a strip;
+- five flared vent hoods;
+- four small parts.
+
+**Measured.** `coverengine.export.nest` on those pieces:
+
+| Settings | Length | Against the machine |
+|---|---|---|
+| Gap 10 mm, width 1480 | 4975 mm | +6.9 % |
+| Gap 10 mm, width 1470 | 5045 mm | |
+| Gap 0, width 1470 | 4650 mm | −0.1 % (machine 4656) |
+| Cell 5 mm, 12 orders | 4830 mm | finer is not better: a different greedy path |
+
+The table cuts shared lines, so its pieces touch: there is no gap. The batch marker does not hold
+20 times the one-cover pieces. Its pieces add up to about 93 m², not 109 m², so it was not used to
+calibrate. Our nest of 20 sets was 89.1 m.
+
+**Decision.**
+
+- `nest.gap_mm` 0.
+- New `nest.width_mm` 1470, the width the table nests on. 0 falls back to `roll.usable_width_mm`.
+  That key stays 1480, because it also limits a piece's width (rule 5) and changing it would change
+  cuts.
+- Changing either changes the nest cache's key, so `scripts/nest_fill.py` fills the cache again.
+- The waste beyond the nest is the price set's `waste_pct`. The table's own nest already holds the
+  waste between pieces (80 % use for S46). What is left is the roll's start and end and flaws:
+  3 % proposed to the owner. The batch is cheaper per cover than a single one, so pricing on one
+  cover is on the safe side.
+
+**Consequences.**
+
+- config/defaults.yaml `nest.gap_mm`, `nest.width_mm`.
+- engine/tests/test_nest.py: the side-by-side test allows for the raster's rounding.
+- Not in this decision: the studio's S46 differs from the workshop's. The studio's pieces have
+  6.26 m² of fabric, the workshop's 5.47 m². Rebuilding S46 (and learning from it) waits for the
+  owner.

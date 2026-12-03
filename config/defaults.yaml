@@ -386,7 +386,10 @@ roll:
 
 nest:                            # the costing's fabric length, nested on the pieces' true shape (ADR-166)
   cell_mm: 10                    # raster of the estimate: finer is closer and slower
-  gap_mm: 10                     # to confirm with the machine's nesting file: space between pieces
+  gap_mm: 0                      # space between pieces: none, the machine cuts shared lines (its nest of
+                                 # one S46, 3 Dec 2026: 4656 mm, ours of the same pieces 4650; ADR-168)
+  width_mm: 1470                 # the width the cutting table nests on (its S46 nest, 3 Dec 2026); 0: the
+                                 # roll's usable_width_mm (which also limits a piece's width, rule 5)
   angle_step_deg: 15             # pieces are turned in these steps (the fabric has no direction)
   orders: 5                      # piece orders tried (largest, longest, then shuffled); the shortest wins
   other_material: "vent-membrane"  # pieces cut from another material (the vent membrane is sling),
