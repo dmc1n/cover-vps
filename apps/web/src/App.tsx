@@ -45,6 +45,7 @@ import { Drawing, Learning } from "./Learning";
 import { LinkChip, Links } from "./Links";
 import { ProductsUpload } from "./DeskProducts";
 import { SeamEditor } from "./SeamEditor";
+import { OpenSides } from "./OpenSides";
 import { Settings } from "./Settings";
 import { SettingsArea } from "./SettingsArea";
 import { installUnsavedGuard, mayLeave } from "./unsaved";
@@ -884,7 +885,10 @@ function ModelPage({
         )}
         {tab === "seams" && <SeamEditor id={id} stamp={stamp} onJob={setJob} />}
         {tab === "adjust" && (
-          <Settings id={id} onRun={(steps, trial) => run(steps, trial)} />
+          <>
+            <OpenSides id={id} stamp={stamp} onJob={setJob} />
+            <Settings id={id} onRun={(steps, trial) => run(steps, trial)} />
+          </>
         )}
         {tab === "compare" && sub === "drawing" && (
           <Drawing id={id} files={model.files} stamp={stamp} />

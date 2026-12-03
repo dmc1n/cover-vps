@@ -3711,6 +3711,34 @@ fieldset.card legend {
   stroke: #f6f3ea;
   stroke-width: 0.25em;
 }
+/* zip sets (ADR-169): a connection that fits one double zipper, one refused, a free open side */
+.arrange-conn.zip line {
+  stroke: var(--ok);
+}
+.arrange-conn.refused line {
+  stroke: var(--bad);
+}
+.arrange-open {
+  stroke: var(--muted);
+  stroke-dasharray: 60 40;
+  pointer-events: none;
+}
+.arrange-price table {
+  border-collapse: collapse;
+  margin-top: 6px;
+}
+.arrange-price th,
+.arrange-price td {
+  text-align: left;
+  padding: 2px 8px 2px 0;
+  font-weight: normal;
+}
+.arrange-price ul,
+.open-sides-list {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 8px;
+}
 .arrange-conns ul {
   list-style: none;
   padding: 0;
