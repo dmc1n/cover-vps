@@ -323,6 +323,15 @@ COVER_DATA_DIR=~/cover-data uv run python scripts/desk_gate_all.py --dry-run|--a
                                              the covers newly behind the Desk gate: grandfathered when already cut, produced or
                                              in active use, else to the Desk as "ready for approval" (ADR-128; dry run first)
 apps/web/e2e/arrangements_desk.py           the arrangement → Desk workflow in a real browser (ADR-115; usage in its docstring)
+<cover> → Adjust → Open sides                zip sets (ADR-169): side walls that become removable panels zipped in on three sides
+                                             (features.connect_sides/connect_group, PUT /api/models/<id>/open-sides, editors);
+                                             openings in finished.json; the zipper's metres, sliders, minutes in the costing
+Arrangements → Zip set                       each member keeps its own cover; dropped members snap open side to open side on
+                                             their hem lines, connections (a double zipper, no fabric: no standing water) made
+                                             where open sides touch; no cut file, not at the Desk; GET /api/prices/set/<id>
+uv run python scripts/zip_sets_stage.py OUT [--model drawing-s46 --sides skirt-left,skirt-front-2]   a cover with open
+                                             sides rebuilt in staging, compared, 2x/3x zip sets priced and drawn (ADR-169)
+apps/web/e2e/zip_sets.py                    open sides and a zip set in a real browser (ADR-169; usage in its docstring)
 uv run python scripts/bbq_models.py OUT [--only a,b] [--steps build,cover,check]   premium barbecues as catalogue models in
                                              staging (bbq-<brand>-<model>): built from published sizes or 3D Warehouse, covered,
                                              audited and re-measured (ADR-119; list and sources in docs/plans/bbq-covers.md)
