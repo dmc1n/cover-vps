@@ -6234,6 +6234,57 @@ Measured (all covers, nest against rows): median 0.85, mean 0.84, the best 0.60;
 
 **Consequences.** config/defaults.yaml `nest.*` and `quote.fabric_nested`; tests engine/tests/test_nest.py. With the switch on, `waste_pct` means only the roll's start and end (3 % proposed to the owner; the default stays 12.5 until the owner sets it). Better alternative, not built: the cutting table's nester itself, or a polygon nester (no-fit polygons), if the raster's estimate stays more than a few percent above the machine.
 
+## ADR-167 — Connections between an arrangement's members: drawn in the plan, checked, kept (3 Dec 2026)
+
+**Context.** Some fixed arrangements are not one closed cover. Their parts are joined where two
+members meet: by a zipper, or later by a double zipper, a keder, velcro or snaps. The studio had
+no way to record where such a join goes. This first step lets a person draw it. Nothing is
+predicted, and the cover's pieces do not change yet.
+
+**Decision.**
+
+- **Storage.** `arrangement.json` gets an optional `connections` list. Each item is
+  `{id, type, a, b, length_mm}`. Each end is `{member, x_mm, y_mm, edge}`: the member's index, a
+  point in the plan, and the side of the member's plan rectangle it lies on (in rectangle order).
+- **Frame.** The ends are in millimetres in the members' own frame, the frame of their `x_mm`
+  and `y_mm`. That is the frame the page draws in. `plan_mm` is shifted by the centring of the
+  whole arrangement, so `arrange.member_rects` shifts it back.
+- **Old files.** A file without the key has no connections, and nothing about it changes.
+- **Types.** `arrange.CONNECTION_TYPES` lists every kind the data knows. A person may draw only
+  those named in `arrange.connection_types` (zipper).
+- **Checks.** `arrange.check_connections` runs against the members' plan rectangles and needs:
+  - a type that may be drawn;
+  - two different members, both indices existing;
+  - each end within `arrange.connection_tolerance_mm` (30) of its member's outline, then put on
+    the outline;
+  - a length from `arrange.connection_min_mm` (50) to `arrange.connection_max_mm` (5000);
+  - a line that does not run across any member's inside (the inside shrunk by the tolerance).
+
+  The real footprints and the cover's pieces are not compared yet.
+- **API.**
+  - `PUT /api/arrangements/{id}/connections` checks and keeps the connections without building
+    again. It needs the edit right, so viewers are refused, and the workshop role is not on its
+    allow-list.
+  - `POST /api/arrangements` takes `connections`. `None` keeps the stored ones and checks them
+    again against the members as placed now; `[]` removes them. A failed check refuses before
+    anything is written.
+- **Desk.** `arrange.placement` includes the connections only when there are some, so approvals
+  made before them do not reopen. Adding, changing or removing a connection on an approved
+  arrangement reopens it with "connections n → m" (`arrangements.changes`).
+- **Page.** **Add zipper**, then one point on each of two members. The line is drawn with its
+  ends, its type and its length in cm, and listed with **Remove**. A removed member takes its
+  connections with it.
+
+**Consequences.**
+
+- config/defaults.yaml: `arrange.connection_*`, all "to confirm".
+- Tests:
+  - engine/tests/test_arrange.py: valid, refused and old files;
+  - apps/api/tests/test_desk_arrangements.py: editor and viewer, refused, old approvals;
+  - apps/api/tests/test_arrangements.py: build with a zipper, kept on rebuild.
+- Not built: connections on the Desk card's plan, effects on the cut (zipper allowance, a seam
+  at the connection), AI proposals, and checks against the real footprint and per-type lengths.
+  Those come when the owner says how a zipper between two members is made.
 
 ## ADR-168 — The nest calibrated on the cutting table's own nest of one S46: no gap, 1470 mm wide (3 Dec 2026)
 

@@ -3688,6 +3688,39 @@ fieldset.card legend {
   font-weight: 700;
   pointer-events: none;
 }
+.arrange-member.picking {
+  cursor: crosshair;
+}
+/* connections between members (ADR-167): a line, its two ends, its type and length */
+.arrange-conn {
+  pointer-events: none;
+}
+.arrange-conn line {
+  stroke: #0062cc;
+}
+.arrange-conn circle,
+.arrange-conn-pick {
+  fill: #0062cc;
+  stroke: #fff;
+  pointer-events: none;
+}
+.arrange-conn text {
+  fill: #0b3a73;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: #f6f3ea;
+  stroke-width: 0.25em;
+}
+.arrange-conns ul {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 8px;
+}
+.arrange-conns li {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
 .arrange-size {
   margin-bottom: 6px;
 }

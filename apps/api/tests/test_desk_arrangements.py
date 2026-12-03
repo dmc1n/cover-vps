@@ -242,3 +242,71 @@ def test_the_approvers_digest_lists_arrangements_once(app: Any, tmp_path: Path) 
     auth.set_setting(Q.MAIL_KEY, {})  # even when the next digest is due: not twice
     Q.question_mails(auth, params, "https://studio", send, models)
     assert mails == []
+
+
+# ---- connections between members (ADR-167) --------------------------------------------------
+# RECT_A and RECT_B touch along x = -400, from y -500 to 500.
+
+
+def _zip(a: tuple[int, float, float], b: tuple[int, float, float]) -> dict[str, Any]:
+    return {"type": "zipper", "a": {"member": a[0], "x_mm": a[1], "y_mm": a[2]},
+            "b": {"member": b[0], "x_mm": b[1], "y_mm": b[2]}}  # fmt: skip
+
+
+def test_an_editor_keeps_a_zipper_a_viewer_may_not(app: Any, tmp_path: Path) -> None:
+    vic, vera = login(app, "vic"), login(app, "vera")
+    url = "/api/arrangements/arr-portofino/connections"
+    path = tmp_path / "data/models/arr-portofino/arrangement.json"
+    body = {"connections": [_zip((0, -405, 450), (1, -390, -450))]}
+    assert vic.put(url, json=body).status_code == 403  # a viewer reads, never writes
+    assert "connections" not in json.loads(path.read_text())
+    r = vera.put(url, json=body)
+    assert r.status_code == 200, r.text
+    c = r.json()["connections"][0]
+    assert c["type"] == "zipper" and c["length_mm"] == 900.0
+    assert (c["a"]["x_mm"], c["b"]["x_mm"]) == (-400.0, -400.0)  # put on the outlines
+    one = vic.get("/api/arrangements/arr-portofino").json()
+    assert one["connections"] == r.json()["connections"]  # kept, and a viewer sees it
+    assert json.loads(path.read_text())["members"][0]["plan_mm"] == RECT_A  # the rest unchanged
+    assert vera.put(url, json={"connections": []}).json()["connections"] == []
+    assert "connections" not in json.loads(path.read_text())
+    assert vera.put("/api/arrangements/arr-nothing/connections", json=body).status_code == 404
+    assert vera.put("/api/arrangements/drawing-c1/connections", json=body).status_code == 400
+
+
+def test_wrong_connections_are_refused_and_nothing_is_kept(app: Any, tmp_path: Path) -> None:
+    vera = login(app, "vera")
+    url = "/api/arrangements/arr-portofino/connections"
+    path = tmp_path / "data/models/arr-portofino/arrangement.json"
+    before = path.read_text()
+    for raw, why in [
+        (_zip((0, -1700, 0), (0, -400, 0)), "two different members"),  # one member
+        (_zip((0, -1050, 0), (1, -400, 0)), "outline"),  # the middle of member 1
+        (_zip((0, -400, 400), (1, 1000, 900)), "outline"),  # beside member 2
+        (_zip((0, -400, 400), (2, 0, 0)), "no member 3"),
+        (_zip((0, -400, 10), (1, -400, -10)), "long"),  # 2 cm: too short
+        (_zip((0, -1700, 0), (1, 1700, 0)), "across member 1"),
+        ({**_zip((0, -400, 400), (1, -400, -400)), "type": "keder"}, "type one of zipper"),
+    ]:
+        r = vera.put(url, json={"connections": [raw]})
+        assert r.status_code == 400 and why in r.json()["detail"], (why, r.text)
+    assert vera.put(url, json={"connections": [{"type": "zipper"}]}).status_code == 422
+    assert path.read_text() == before
+
+
+def test_older_arrangements_and_their_approvals_stay_as_they_were(app: Any, tmp_path: Path) -> None:
+    vera, rens = login(app, "vera"), login(app, "rens")
+    d = tmp_path / "data/models/arr-portofino"
+    one = vera.get("/api/arrangements/arr-portofino").json()
+    assert "connections" not in one  # made before connections: read as before
+    vera.post("/api/arrangements/arr-portofino/send")
+    rens.post("/api/desk/arr-portofino", json={"action": "approve"})
+    # the approval recorded the placement without connections; reading it changes nothing
+    assert vera.get("/api/arrangements/arr-portofino").json()["desk"]["status"] == "approved"
+    assert desk.state(d)["status"] == "approved"
+    # a zipper added after the approval reopens it, in words
+    r = vera.put("/api/arrangements/arr-portofino/connections",
+                 json={"connections": [_zip((0, -400, 400), (1, -400, -400))]})  # fmt: skip
+    assert r.status_code == 200 and r.json()["desk"]["status"] == "ai-checked"
+    last = desk.state(d)["history"][-1]
+    assert last["action"] == "changed after approval" and "connections 0 → 1" in last["text"]

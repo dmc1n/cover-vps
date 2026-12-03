@@ -13,6 +13,9 @@
                                              to one at the Desk reopens its approval (ADR-115)
 - POST /api/arrangements/{model_id}/send     send a built one to the Desk: ready for approval
                                              (ADR-115); the approvers get it in their digest
+- PUT  /api/arrangements/{model_id}/connections   its connections (a zipper between two members,
+                                             ADR-167), checked and kept without building again;
+                                             at the Desk a change reopens the approval
 
 An arrangement is an ordinary model (`arr-<name>`): it shows in the catalogue (tag
 "arrangement") and at the Desk, and its model page has the 3D, the sizes and Unfold.
@@ -37,12 +40,30 @@ class MemberIn(BaseModel):
     mirror: bool = False
 
 
+class EndIn(BaseModel):
+    member: int  # the member's index in the arrangement
+    x_mm: float  # in the plan, the members' frame (their x_mm, y_mm)
+    y_mm: float
+
+
+class ConnectionIn(BaseModel):
+    type: str = "zipper"  # coverengine.arrange.CONNECTION_TYPES, those in arrange.connection_types
+    a: EndIn
+    b: EndIn
+
+
 class ArrangementIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     members: list[MemberIn] = Field(min_length=1, max_length=20)
     model_id: str | None = None  # update this arrangement (else a new one, named after `name`)
     gap_mm: float = 0.0
     footprint: str | None = None  # follow | box | smooth (ADR-095); None: arrange.footprint
+    # ADR-167; None keeps the arrangement's connections (checked again), [] removes them
+    connections: list[ConnectionIn] | None = Field(default=None, max_length=50)
+
+
+class ConnectionsIn(BaseModel):
+    connections: list[ConnectionIn] = Field(max_length=50)
 
 
 class FootprintsIn(BaseModel):
@@ -187,6 +208,30 @@ def install(app: FastAPI, store: Any, jobs: Any) -> None:
         desk.send_arrangement(d, user, learning)
         return {"model_id": model_id, "desk": desk_of(d)}
 
+    @app.put("/api/arrangements/{model_id}/connections")
+    def put_connections(model_id: str, body: ConnectionsIn, request: Request) -> dict[str, Any]:
+        """Keep the arrangement's connections (ADR-167) after checking them against its members
+        as placed. The cover is not built again: connections do not change the pieces yet."""
+        user = require(request, "edit")
+        if not re.fullmatch(r"arr-[a-z0-9-]+", model_id):
+            raise HTTPException(400, "not an arrangement")
+        try:
+            d = Path(store.model_dir(model_id))
+            old = ar.read(d)
+        except (KeyError, CoverError):
+            raise HTTPException(404, f"no arrangement {model_id!r}") from None
+        try:
+            checked = ar.check_connections([c.model_dump() for c in body.connections],
+                                           ar.member_rects(old), params())  # fmt: skip
+        except CoverError as exc:
+            raise HTTPException(400, str(exc)) from None
+        new = {**old, "connections": checked}
+        if not checked:
+            new.pop("connections")
+        ar.save(d, new)
+        desk.arrangement_changed(d, changes(old, new, Path(store.models)), user, learning)
+        return {"model_id": model_id, "connections": checked, "desk": desk_of(d)}
+
     @app.post("/api/arrangements")
     def build(body: ArrangementIn, request: Request) -> dict[str, Any]:
         """Make or update an arrangement and build its cover in the background."""
@@ -210,12 +255,16 @@ def install(app: FastAPI, store: Any, jobs: Any) -> None:
         if footprint not in ar.FOOTPRINTS:
             raise HTTPException(400, f"footprint: one of {', '.join(ar.FOOTPRINTS)}")
         old = ar.read(d) if (d / ar.ARRANGEMENT_JSON).is_file() else None
+        if body.connections is not None:
+            wanted = [c.model_dump() for c in body.connections]
+        else:  # kept, and checked again against the members as placed now
+            wanted = ar.connections(old or {})
+        p = params()
         try:
             src = ar.write(Path(store.models), model_id, body.name, members, body.gap_mm,
-                           footprint)  # fmt: skip
+                           footprint, wanted, p)  # fmt: skip
         except CoverError as exc:
             raise HTTPException(400, str(exc)) from None
-        p = params()
         cj = d / "cover.json"
         doc: dict[str, Any] = json.loads(cj.read_text()) if cj.is_file() else {"format_version": 1}
         mine = doc.setdefault("parameters", {})
@@ -254,6 +303,9 @@ def changes(old: dict[str, Any], new: dict[str, Any], models: Path) -> list[str]
         out.append(f"plan {a['footprint'] or 'default'} → {b['footprint']}")
     if a["gap_mm"] != b["gap_mm"]:
         out.append(f"gap {a['gap_mm']:g} → {b['gap_mm']:g} mm")
+    if a.get("connections") != b.get("connections"):  # ADR-167
+        na, nb = len(a.get("connections") or []), len(b.get("connections") or [])
+        out.append(f"connections {na} → {nb}" if na != nb else "connections")
     versions = {m["model_id"]: (m.get("version") or {}).get("model_glb")
                 for m in old.get("members") or []}  # fmt: skip
     rebuilt = sorted(

@@ -44,6 +44,28 @@ of its products was changed after the arrangement was made (a new 3D file), the 
 build the cover again. Arrangements made before 7 October 2026 were built with the smoothed
 outline; opened, they offer the default plan, and the page says the cover was built smoothed.
 
+## Connections between pieces (ADR-167)
+
+Where two pieces of the arrangement meet, you can mark a connection, for now a zipper. Under
+**Connections** press **Add zipper**, click a point on one piece's edge and then a point on
+another piece's edge. The line is drawn with its two ends, its type and its length.
+
+The studio checks each connection when you save it. A connection is refused, with the reason,
+when:
+
+- both ends are on the same piece;
+- an end is more than `arrange.connection_tolerance_mm` (30 mm) from a piece's edge;
+- it is shorter than `arrange.connection_min_mm` (50 mm) or longer than
+  `arrange.connection_max_mm` (5000 mm);
+- its line runs across a piece.
+
+An accepted end is moved onto the edge. In an arrangement that is already built, a connection is
+kept as soon as you draw or remove it, without building the cover again. In a new arrangement it
+is kept with **Build cover**. Removing a piece also removes its connections.
+
+Connections do not change the cover's pieces yet. At the Desk, adding or removing one sends an
+approved arrangement back for approval. Viewers see connections but cannot add or remove them.
+
 ## What to know (to be decided with the owner)
 
 - The cover is a box made of flat pieces (`arrange.hull_top: box`). With **Follow the
