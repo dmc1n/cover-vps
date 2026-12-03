@@ -883,6 +883,13 @@ def set_costing(
             lines.append(_line("component", c["code"], c["name"], q[c["per"]],
                                PER_UNIT.get(c["per"], "m"), float(c["price"]), c["currency"],
                                ps, str(c.get("note") or "")))  # fmt: skip
+    # the price set's markup on materials, as on a cover's own costing (ADR-158)
+    mm = float((ps.get("cost") or {}).get("materials_markup_pct", 0.0))
+    materials = sum(x["eur"] for x in lines)
+    if mm and materials:
+        extra = round(materials * mm / PERCENT, CENTS)
+        lines.append(_line("markup", "materials_markup", f"Markup on materials ({mm:g} %)", 1.0,
+                           "x", extra, "EUR", ps, f"{mm:g} % of € {materials:,.2f}"))  # fmt: skip
     lab = ps["labour"]
     minutes = 0.0
     for op in lab["operations"]:

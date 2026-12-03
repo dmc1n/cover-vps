@@ -1,0 +1,170 @@
+"""Zip sets (ADR-169): each member keeps its own cover; members snap open side to open side on
+their real hem lines, and the connections (a double zipper) are made where two open sides
+touch. An arrangement without a kind is one cover over everything, as before."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+import trimesh
+from coverengine import arrange as ar
+from coverengine.errors import CoverError
+from coverengine.params import Registry
+
+W, D, H = 1000.0, 600.0, 400.0  # the furniture's box; its cover's hem lies C outside it
+C = 20.0
+OFF = np.array([250.0, -40.0])  # the model's own frame is not centred on its box
+
+
+def rect_profile(length: float, left: float, right: float) -> list[list[float]]:
+    """A wall seen from outside: its hem from (0, 0) to (length, 0), `left` high at x=0."""
+    return [[0.0, 0.0], [length, 0.0], [length, right], [0.0, left]]
+
+
+def opening(piece: str, a: Any, b: Any, left: float = H, right: float = H) -> dict[str, Any]:
+    hem = float(np.linalg.norm(np.subtract(b, a)))
+    top = float(np.hypot(hem, left - right))
+    return {"piece": piece, "id": "P9", "group": "", "hem_mm": hem,
+            "length_mm": round(left + top + right, 1), "profile_mm": rect_profile(hem, left, right),
+            "corners_mm": [right, right + top], "zipper": "YKK waterproof",
+            "plan_mm": [list(map(float, a)), list(map(float, b))]}  # fmt: skip
+
+
+def write_model(models: Path, model_id: str, sloped: bool = False) -> None:
+    """A box of furniture (model.glb, glTF: metres, Y up) whose cover opens on its left and
+    right walls: their hem lines in the model's frame, counter-clockwise round the cover."""
+    d = models / model_id
+    d.mkdir(parents=True, exist_ok=True)
+    box = trimesh.creation.box(extents=(W, D, H))
+    box.apply_translation((OFF[0], OFF[1], H / 2))
+    v = box.vertices / 1000.0
+    gltf = np.column_stack([v[:, 0], v[:, 2], -v[:, 1]])  # glTF: Y up
+    trimesh.Trimesh(gltf, box.faces).export(d / "model.glb")
+    x0, x1 = OFF[0] - W / 2 - C, OFF[0] + W / 2 + C
+    y0, y1 = OFF[1] - D / 2 - C, OFF[1] + D / 2 + C
+    high = H + 300.0 if sloped else H  # a sloped cover: high at the back (+y)
+    ops = [
+        # the left wall runs from the back to the front; seen from outside the back is left
+        opening("skirt-left", (x0, y1), (x0, y0), left=high, right=H),
+        # the right wall from the front to the back; seen from outside the back is right
+        opening("skirt-right", (x1, y0), (x1, y1), left=H, right=high),
+    ]
+    (d / "finished.json").write_text(json.dumps({"pieces": [], "openings": ops}))
+    (d / "model.json").write_text(json.dumps({"size_mm": [W, D, H]}))
+
+
+@pytest.fixture()
+def models(tmp_path: Path) -> Path:
+    m = tmp_path / "models"
+    write_model(m, "box-z")
+    write_model(m, "slope-z", sloped=True)
+    (m / "plain").mkdir(parents=True)
+    write_model(m, "plain")
+    (m / "plain" / "finished.json").write_text(json.dumps({"pieces": []}))  # no open sides
+    return m
+
+
+P = Registry.load().resolve()
+
+
+def _side(models: Path, members: list[ar.Member], k: int, piece: str) -> ar.PlacedSide:
+    return next(p for p in ar.placed_openings(models, members)
+                if p.member == k and p.piece == piece)  # fmt: skip
+
+
+def _coincide(p: ar.PlacedSide, q: ar.PlacedSide) -> None:
+    """Two hem lines on each other in opposite directions: no gap, no overlap."""
+    assert p.a == pytest.approx(q.b, abs=1e-6) and p.b == pytest.approx(q.a, abs=1e-6)
+
+
+def test_a_member_snaps_open_side_to_open_side_on_the_hem_lines(models: Path) -> None:
+    a = ar.Member("box-z")
+    dropped = ar.Member("box-z", W + 150.0, 80.0, 0.0)  # near a's right side, a little off
+    b = ar.zip_snap(models, [a, dropped], 1, P)
+    _coincide(_side(models, [a, b], 0, "skirt-right"), _side(models, [a, b], 1, "skirt-left"))
+    assert b.rot_deg % 360 == pytest.approx(0.0, abs=1e-6)
+    assert b.x_mm == pytest.approx(W + 2 * C) and b.y_mm == pytest.approx(0.0, abs=1e-6)
+
+
+def test_a_turned_or_mirrored_member_is_turned_onto_the_line(models: Path) -> None:
+    a = ar.Member("box-z")
+    b = ar.zip_snap(models, [a, ar.Member("box-z", W + 200, 0, 75.0)], 1, P)
+    _coincide(_side(models, [a, b], 0, "skirt-right"), _side(models, [a, b], 1, "skirt-left"))
+    # mirrored: right to right
+    m = ar.zip_snap(models, [a, ar.Member("box-z", W + 200, 0, 0.0, True)], 1, P)
+    near = ar.placed_openings(models, [a, m])
+    joined = [(p, q) for p in near for q in near if p.member == 0 and q.member == 1
+              and np.allclose(p.a, q.b) and np.allclose(p.b, q.a)]  # fmt: skip
+    assert len(joined) == 1
+
+
+def test_a_sloped_cover_continues_only_the_right_way_round(models: Path) -> None:
+    """Face to face the high ends must meet: right into left as made, or into a mirrored one's
+    right; a pair that takes a double zipper is preferred when both are in reach."""
+    a = ar.Member("slope-z")
+    b = ar.zip_snap(models, [a, ar.Member("slope-z", W + 150, 0)], 1, P)
+    made = ar.zip_connections(models, [a, b], P)
+    [c] = made["connections"]
+    assert "connector" in c and not c.get("refused")
+    assert {c["a"]["piece"], c["b"]["piece"]} == {"skirt-right", "skirt-left"}
+
+
+def test_dropped_the_wrong_way_round_it_is_turned_to_the_side_that_fits(models: Path) -> None:
+    """Dropped with its right side nearest the other's right side, a sloped cover is turned so
+    its left side, the one that fits, goes there."""
+    a = ar.Member("slope-z")
+    dropped = ar.Member("slope-z", W + 150, 0, 180.0)  # turned: its right side faces a's right
+    b = ar.zip_snap(models, [a, dropped], 1, P)
+    [c] = ar.zip_connections(models, [a, b], P)["connections"]
+    assert "connector" in c and {c["a"]["piece"], c["b"]["piece"]} == {"skirt-right", "skirt-left"}
+
+
+def test_connections_are_made_where_open_sides_touch(models: Path) -> None:
+    a = ar.Member("box-z")
+    b = ar.zip_snap(models, [a, ar.Member("box-z", W + 100, 0)], 1, P)
+    c3 = ar.zip_snap(models, [a, b, ar.Member("box-z", 2 * W + 300, 0)], 2, P)
+    made = ar.zip_connections(models, [a, b, c3], P)
+    assert len(made["connections"]) == 2
+    first = made["connections"][0]
+    assert first["type"] == "zipper-double"
+    assert (first["a"]["member"], first["a"]["piece"]) == (0, "skirt-right")
+    assert (first["b"]["member"], first["b"]["piece"]) == (1, "skirt-left")
+    assert first["length_mm"] == pytest.approx(2 * H + D + 2 * C)
+    assert first["joint_mm"] == pytest.approx(D + 2 * C)
+    assert len(made["connectors"]) == 2
+    free = [s for s in made["open_sides"] if not s["connected"]]
+    assert [(s["member"], s["piece"]) for s in free] == [(0, "skirt-left"), (2, "skirt-right")]
+    # moved apart: no connection
+    apart = ar.Member("box-z", b.x_mm + 100, b.y_mm)
+    assert ar.zip_connections(models, [a, apart], P)["connections"] == []
+
+
+def test_touching_open_sides_that_do_not_match_are_refused_with_the_reason(models: Path) -> None:
+    a = ar.Member("box-z")
+    b = ar.zip_snap(models, [a, ar.Member("slope-z", W + 150, 0)], 1, P)
+    [c] = ar.zip_connections(models, [a, b], P)["connections"]
+    assert "connector" not in c and "do not take one double zipper" in c["refused"]
+
+
+def test_a_zip_set_is_written_with_its_kind_and_needs_open_sides(models: Path) -> None:
+    a = ar.Member("box-z")
+    b = ar.zip_snap(models, [a, ar.Member("box-z", W + 150, 0)], 1, P)
+    doc = ar.write_zip(models, "arr-two-zip", "Two zipped", [a, b], P)
+    assert doc["kind"] == "zip" and ar.kind_of(doc) == "zip"
+    assert ar.read(models / "arr-two-zip")["connections"] == doc["connections"]
+    assert not (models / "arr-two-zip" / "cover.json").exists()  # no cover of its own
+    assert ar.placement(doc)["connections"][0]["type"] == "zipper-double"
+    with pytest.raises(CoverError, match="no open sides"):
+        ar.write_zip(models, "arr-x", "x", [a, ar.Member("plain", 3000, 0)], P)
+    with pytest.raises(CoverError, match="no open side within"):
+        ar.zip_snap(models, [a, ar.Member("box-z", 9000, 0)], 1, P)
+
+
+def test_an_arrangement_without_a_kind_is_one_cover_as_before() -> None:
+    assert ar.kind_of({"members": []}) == "cover"
+    assert ar.kind_of({"kind": "something else"}) == "cover"
+    old = {"members": [{"model_id": "a", "x_mm": 0, "y_mm": 0, "rot_deg": 0, "mirror": False}],
+           "gap_mm": 0, "footprint": "follow"}  # fmt: skip
+    assert "kind" not in ar.placement(old) and "connections" not in ar.placement(old)

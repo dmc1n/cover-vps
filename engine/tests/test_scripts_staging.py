@@ -41,6 +41,7 @@ CASES = {
     "given_build": ["LIVE"],
     "fewer_build": ["LIVE"],
     "regression_check": ["--all", "--models", "LIVE"],
+    "zip_sets_stage": ["LIVE"],
 }
 OUT_OF_SCOPE = {
     "desk_fingerprints",
