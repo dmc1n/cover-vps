@@ -55,6 +55,9 @@ PER = (
     "fabric_m",
     "balloon",
     "frame",
+    "zipper_m",
+    "double_zipper_m",
+    "slider",
 )
 PER_LABEL = {
     "cover": "per cover",
@@ -67,8 +70,16 @@ PER_LABEL = {
     "fabric_m": "per m of fabric",
     "balloon": "per balloon",
     "frame": "per frame",
+    "zipper_m": "per m of zipper",
+    "double_zipper_m": "per m of double zipper",
+    "slider": "per slider",
 }
-PER_UNIT = {"cover": "pc", "piece": "pc", "vent": "pc", "balloon": "pc", "frame": "pc"}
+PER_UNIT = {"cover": "pc", "piece": "pc", "vent": "pc", "balloon": "pc", "frame": "pc",
+            "slider": "pc"}  # fmt: skip
+# zip sets (ADR-169): what an open side's zipper, its sliders and the double zipper between two
+# covers are counted per; a price set published before them lacks these rows, so the yaml's own
+# are used, marked as such (`connect_rows`, `_with_connect`)
+CONNECT_PER = ("zipper_m", "double_zipper_m", "slider")
 ROUNDINGS = ("none", "0.01", "0.95", "0.99", "0.90", "1", "5", "10")
 ACCESSORIES = ("balloon", "frame")  # sold as products of their own, next to the cover
 MM_PER_M = 1000.0  # param-ok: unit conversion
@@ -151,6 +162,7 @@ def default_price_set(params: EffectiveParams) -> dict[str, Any]:
                 "price": _p(params, "quote.frame_eur"),
                 "currency": "EUR",
             },
+            *connect_rows(params)["components"],
         ],
         # the cost price = the BOM (fabric, components) + this % on it; the channels' margins come
         # after (owner, 1 Dec 2026, ADR-158)
@@ -201,6 +213,7 @@ def default_price_set(params: EffectiveParams) -> dict[str, Any]:
                     "per": "cover",
                     "minutes": _p(params, "quote.minutes_pack"),
                 },
+                *connect_rows(params)["operations"],
             ],
         },
         "channels": {
@@ -230,6 +243,48 @@ def default_price_set(params: EffectiveParams) -> dict[str, Any]:
     }
 
 
+def connect_rows(params: EffectiveParams) -> dict[str, list[dict[str, Any]]]:
+    """The zip sets' parts and work (ADR-169), from config/defaults.yaml `connect.*`: the open
+    sides' zipper and its sliders, the double zipper between two covers, the minutes."""
+    zipper = str(params["connect.zipper"])
+    minutes = _p(params, "connect.minutes_per_m")
+    return {
+        "components": [
+            {"code": "zipper", "name": f"Zipper {zipper} (open side)", "per": "zipper_m",
+             "price": _p(params, "connect.zipper_eur_per_m"), "currency": "EUR"},
+            {"code": "slider", "name": "Zipper slider", "per": "slider",
+             "price": _p(params, "connect.slider_eur"), "currency": "EUR"},
+            {"code": "double_zipper", "name": f"Double zipper {zipper} (connector)",
+             "per": "double_zipper_m", "price": _p(params, "connect.double_zipper_eur_per_m"),
+             "currency": "EUR"},
+        ],
+        "operations": [
+            {"code": "zipper", "name": "Zipper sewn in (open side)", "per": "zipper_m",
+             "minutes": minutes},
+            {"code": "double_zipper", "name": "Double zipper made up (connector)",
+             "per": "double_zipper_m", "minutes": minutes},
+        ],
+    }  # fmt: skip
+
+
+def _with_connect(ps: dict[str, Any], rows: dict[str, Any] | None) -> dict[str, Any]:
+    """The price set with the zip sets' rows it lacks (a set published before ADR-169), taken
+    from the yaml (`rows`, `connect_rows`) and marked so; unchanged when it has them all."""
+    if not rows:
+        return ps
+    note = "from config/defaults.yaml: not in the published price set yet"
+    have = {c.get("per") for c in ps.get("components") or []}
+    comps = [{**c, "note": note} for c in rows.get("components") or [] if c["per"] not in have]
+    have_ops = {o.get("per") for o in (ps.get("labour") or {}).get("operations") or []}
+    ops = [o for o in rows.get("operations") or [] if o["per"] not in have_ops]
+    if not comps and not ops:
+        return ps
+    out = dict(ps)
+    out["components"] = [*(ps.get("components") or []), *comps]
+    out["labour"] = {**ps["labour"], "operations": [*ps["labour"]["operations"], *ops]}
+    return out
+
+
 # ---- which values are still placeholders --------------------------------------------------------
 
 # A field of the price set and the config/defaults.yaml key its default comes from. A field whose
@@ -246,6 +301,11 @@ FIELD_KEYS = {
     "component:elastic.price": "quote.elastic_eur_per_m",
     "component:balloon.price": "quote.balloon_eur",
     "component:frame.price": "quote.frame_eur",
+    "component:zipper.price": "connect.zipper_eur_per_m",
+    "component:slider.price": "connect.slider_eur",
+    "component:double_zipper.price": "connect.double_zipper_eur_per_m",
+    "operation:zipper.minutes": "connect.minutes_per_m",
+    "operation:double_zipper.minutes": "connect.minutes_per_m",
     "labour.rate": "quote.labour_eur_per_hour",
     "operation:cut_setup.minutes": "quote.minutes_cut_setup",
     "operation:piece.minutes": "quote.minutes_per_piece",
@@ -583,6 +643,7 @@ def costing(
 ) -> dict[str, Any]:
     """The cover's costing: line by line, the cost price, then per channel the extra costs and
     the price. `key` is the product (a model id) for a fixed price in a price list."""
+    ps = _with_connect(ps, facts.get("connect_rows"))
     lines: list[dict[str, Any]] = []
     fab = fabric_for(ps, colour, cover_fabric(ps, key, facts))
     metres = float(facts["fabric_m"])
@@ -644,6 +705,7 @@ def costing(
                     float(c["price"]),
                     c["currency"],
                     ps,
+                    str(c.get("note") or ""),
                 )
             )
     materials = sum(x["eur"] for x in lines)
@@ -800,6 +862,73 @@ def _narrowest(outline: Any) -> float:
     return 0.0 if best == math.inf else best
 
 
+def set_costing(
+    members: list[dict[str, Any]],
+    connectors: list[dict[str, Any]],
+    ps: dict[str, Any],
+    rows: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """A zip set's price (ADR-169): every member's own costing (`members`, as `costing` gives
+    them, with "model") plus the double zippers between them (`connectors`, as
+    `connect.connector` gives them): a part bought by the metre, its sliders and the minutes to
+    make it up. Per channel the members' prices plus the connectors' cost at that channel's
+    markup (no extra shipping: they travel with the covers)."""
+    from coverengine.connect import parts
+
+    ps = _with_connect(ps, rows)
+    q = dict.fromkeys(PER, 0.0) | parts(connectors)
+    lines: list[dict[str, Any]] = []
+    for c in ps["components"]:
+        if c["per"] in ("double_zipper_m", "slider") and q[c["per"]]:
+            lines.append(_line("component", c["code"], c["name"], q[c["per"]],
+                               PER_UNIT.get(c["per"], "m"), float(c["price"]), c["currency"],
+                               ps, str(c.get("note") or "")))  # fmt: skip
+    lab = ps["labour"]
+    minutes = 0.0
+    for op in lab["operations"]:
+        n = q[op["per"]] if op["per"] == "double_zipper_m" else 0.0
+        if not n or not op["minutes"]:
+            continue
+        m = n * float(op["minutes"])
+        minutes += m
+        if bool(lab.get("in_cost", True)):
+            note = f"{n:g} m x {float(op['minutes']):g} min = {m:.1f} min"
+            lines.append(_line("labour", op["code"], op["name"], m / MIN_PER_H, "h",
+                               float(lab["rate"]), lab["currency"], ps, note))  # fmt: skip
+    cost = round(sum(x["eur"] for x in lines), CENTS)
+    channels: dict[str, Any] = {}
+    for name, ch in ps["channels"].items():
+        own = _price(cost, cost, ch, None) if cost else {"net_eur": 0.0, "shown_eur": 0.0}
+        shown = [float(m["channels"][name]["shown_eur"]) for m in members]
+        net = [float(m["channels"][name]["net_eur"]) for m in members]
+        channels[name] = {
+            "name": ch.get("name", name),
+            "show_vat": ch["show_vat"],
+            "members_shown_eur": round(sum(shown), CENTS),
+            "connectors_shown_eur": own["shown_eur"],
+            "shown_eur": round(sum(shown) + own["shown_eur"], CENTS),
+            "net_eur": round(sum(net) + own["net_eur"], CENTS),
+        }
+    return {
+        "members": [
+            {
+                "model": m.get("model"),
+                "name": m.get("name"),
+                "cost_eur": m["cost_eur"],
+                "shown": {k: v["shown_eur"] for k, v in m["channels"].items()},
+            }
+            for m in members
+        ],  # fmt: skip
+        "connectors": connectors,
+        "lines": lines,
+        "connectors_cost_eur": cost,
+        "connectors_minutes": round(minutes, 1),
+        "cost_eur": round(sum(float(m["cost_eur"]) for m in members) + cost, CENTS),
+        "channels": channels,
+        "indicative": bool(ps.get("indicative", True)),
+    }
+
+
 def model_facts(
     model_dir: Path, params: EffectiveParams, nest_cache: Path | None = None
 ) -> dict[str, Any]:
@@ -827,6 +956,9 @@ def model_facts(
 
     hem_m = edges("hem") / MM_PER_M
     seam_m = edges("seam") / 2 / MM_PER_M  # every seam is on two pieces
+    # an open side's zipper (ADR-169): one chain per joint, its tapes on the panel and the cover
+    zipper_m = edges("zipper") / 2 / MM_PER_M
+    sliders = len(fin.get("openings") or [])
     hem = str(params["hem.type"])
     cords = 2 if bool(params["features.middle_cord"]) else 1
     support: dict[str, Any] = {}
@@ -861,4 +993,11 @@ def model_facts(
         if kind.startswith("balloon")
         else 0,
         "frame": 1 if kind == "frame" else 0,
-    }
+        # zip sets (ADR-169): only on a cover with open sides, so every other's facts stay
+        **(
+            {"zipper_m": round(zipper_m, 3), "slider": sliders,
+             "connect_rows": connect_rows(params)}
+            if zipper_m or sliders
+            else {}
+        ),
+    }  # fmt: skip

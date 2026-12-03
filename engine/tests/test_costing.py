@@ -63,15 +63,31 @@ def price_set() -> dict[str, Any]:
     ]
     for c in ps["components"]:
         c["price"], c["currency"] = (
-            {"vent_set": 5.0, "cord": 1.0, "elastic": 2.0, "balloon": 10.0, "frame": 50.0}[
-                c["code"]
-            ],
+            {
+                "vent_set": 5.0,
+                "cord": 1.0,
+                "elastic": 2.0,
+                "balloon": 10.0,
+                "frame": 50.0,
+                "zipper": 8.0,
+                "slider": 2.0,
+                "double_zipper": 15.0,
+            }[c["code"]],
             "EUR",
         )
     ps["labour"]["in_cost"] = True  # the labour maths below; ADR-158 has it off by default
     ps["cost"]["materials_markup_pct"] = 0.0  # and no markup on materials (ADR-158: 40 %)
     ps["labour"]["rate"], ps["labour"]["currency"] = 600000.0, "IDR"  # = 40 EUR an hour
-    minutes = {"cut_setup": 10, "piece": 6, "seam": 3, "vent": 10, "hem": 2, "pack": 9}
+    minutes = {
+        "cut_setup": 10,
+        "piece": 6,
+        "seam": 3,
+        "vent": 10,
+        "hem": 2,
+        "pack": 9,
+        "zipper": 6,
+        "double_zipper": 6,
+    }
     for op in ps["labour"]["operations"]:
         op["minutes"] = float(minutes[op["code"]])
     ps["channels"]["b2c"].update(

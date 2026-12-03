@@ -1,0 +1,267 @@
+"""Zip sets (ADR-169): open sides on a cover, zipper edges and their allowances, the openings in
+finished.json, the double zipper between two matching openings, and the costing's zipper lines.
+A cover without open sides is finished exactly as before."""
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+import shapely
+from coverengine import connect, costing
+from coverengine.errors import CoverError
+from coverengine.export.cut import write_export
+from coverengine.finish.finish import Walls, finish, finished_set
+from coverengine.params import Registry
+
+W, D, H = 1000.0, 600.0, 400.0  # the test box: 1 m wide, 60 cm deep, 40 cm high
+ORDER = ["skirt-front", "skirt-right", "skirt-back", "skirt-left"]
+LENGTH = {"skirt-front": W, "skirt-right": D, "skirt-back": W, "skirt-left": D}
+# each wall's hem in plan, counter-clockwise round the box (the cover on the left)
+PLAN = {
+    "skirt-front": [(-W / 2, -D / 2), (W / 2, -D / 2)],
+    "skirt-right": [(W / 2, -D / 2), (W / 2, D / 2)],
+    "skirt-back": [(W / 2, D / 2), (-W / 2, D / 2)],
+    "skirt-left": [(-W / 2, D / 2), (-W / 2, -D / 2)],
+}
+FACING = {"skirt-front": (0.0, -1.0), "skirt-right": (1.0, 0.0), "skirt-back": (0.0, 1.0),
+          "skirt-left": (-1.0, 0.0)}  # fmt: skip
+
+
+def params(**overrides: Any) -> Any:
+    return Registry.load().resolve(trial=overrides)
+
+
+def _seam(name: str, mate: str, rng: list[int], mm: float, z: list[float]) -> dict[str, Any]:
+    return {"range": rng, "kind": "seam", "mate": mate, "seam": f"{name}/{mate}",
+            "lap_side": name, "length_2d_mm": mm, "length_3d_mm": mm, "z_mm": z}  # fmt: skip
+
+
+def box_doc() -> dict[str, Any]:
+    """A box cover's pattern: a top and four walls, each wall flat as seen from outside (its
+    hem from left to right runs counter-clockwise round the box)."""
+    panels = []
+    for k, name in enumerate(ORDER):
+        length = LENGTH[name]
+        prev, nxt = ORDER[k - 1], ORDER[(k + 1) % 4]
+        panels.append({
+            "id": f"P{k + 2}", "name": name, "quantity": 1,
+            "outline_mm": [[0.0, 0.0], [length, 0.0], [length, H], [0.0, H]],
+            "edges": [
+                {"range": [0, 1], "kind": "hem", "length_2d_mm": length, "length_3d_mm": length,
+                 "z_mm": [0.0, 0.0]},
+                _seam(name, nxt, [1, 2], H, [0.0, H]),
+                _seam(name, "top", [2, 3], length, [H, H]),
+                _seam(name, prev, [3, 0], H, [0.0, H]),
+            ],
+            "pen": [],
+        })  # fmt: skip
+    top = {
+        "id": "P1", "name": "top", "quantity": 1,
+        "outline_mm": [[0.0, 0.0], [W, 0.0], [W, D], [0.0, D]],
+        "edges": [_seam("top", "skirt-front", [0, 1], W, [H, H]),
+                  _seam("top", "skirt-right", [1, 2], D, [H, H]),
+                  _seam("top", "skirt-back", [2, 3], W, [H, H]),
+                  _seam("top", "skirt-left", [3, 0], D, [H, H])],
+        "pen": [],
+    }  # fmt: skip
+    return {"model_id": "box", "parameter_hash": "0" * 64, "panels": [top, *panels]}
+
+
+def box_walls() -> Walls:
+    hems = {}
+    for k, name in enumerate(ORDER):
+        hems[name] = (np.asarray(PLAN[name], dtype=np.float64), ORDER[k - 1], ORDER[(k + 1) % 4])
+    return Walls(facing=FACING, hems=hems)
+
+
+OPEN = "skirt-left,skirt-right"
+
+
+def finished(**over: Any) -> tuple[dict[str, Any], list[Any], Any]:
+    p = params(**over)
+    doc = box_doc()
+    pieces, warnings = finish(doc, p, box_walls())
+    return finished_set(doc, pieces, warnings, p), pieces, p
+
+
+def test_two_open_walls_on_a_box_get_zipper_edges_with_the_zipper_allowance() -> None:
+    fin, pieces, p = finished(**{"features.connect_sides": OPEN})
+    allowance = float(p["connect.zipper_allowance_mm"])
+    by = {pc["name"]: pc for pc in fin["pieces"]}
+    for name in ("skirt-left", "skirt-right"):
+        kinds = [e["kind"] for e in by[name]["edges"]]
+        assert kinds == ["hem", "zipper", "zipper", "zipper"]
+        assert [e["allowance_mm"] for e in by[name]["edges"]][1:] == [allowance] * 3
+    # the neighbours' mating edges carry the same zipper half; their other seams stay seams
+    assert [e["kind"] for e in by["skirt-front"]["edges"]] == ["hem", "zipper", "seam", "zipper"]
+    assert [e["kind"] for e in by["top"]["edges"]] == ["seam", "zipper", "seam", "zipper"]
+    # the panel grows by the zipper allowance on its three zipper sides, the hem below
+    left = next(pc for pc in pieces if pc.name == "skirt-left")
+    x0, y0 = left.cut.min(axis=0)
+    x1, y1 = left.cut.max(axis=0)
+    hem = float(p["hem.allowance_mm"])
+    assert (x0, y0, x1, y1) == pytest.approx((-allowance, -hem, D + allowance, H + allowance))
+    texts = [t for t, _, _ in left.pen_text]
+    assert "REMOVABLE SIDE PANEL" in texts and "ZIP" in texts
+    assert f"ZIP {str(p['connect.zipper']).upper()}" in texts
+    assert not fin["warnings"]
+
+
+def test_the_openings_in_finished_json() -> None:
+    fin, _, _ = finished(**{"features.connect_sides": OPEN, "features.connect_group": "box"})
+    openings = {o["piece"]: o for o in fin["openings"]}
+    assert sorted(openings) == ["skirt-left", "skirt-right"]
+    left = openings["skirt-left"]
+    assert left["length_mm"] == pytest.approx(2 * H + D)  # up, over the top, down
+    assert left["hem_mm"] == pytest.approx(D)
+    assert left["corners_mm"] == pytest.approx([H, H + D])
+    assert left["group"] == "box"
+    assert left["plan_mm"] == [list(PLAN["skirt-left"][0]), list(PLAN["skirt-left"][1])]
+    prof = np.asarray(left["profile_mm"])
+    assert prof[0].tolist() == [0.0, 0.0] and prof[1].tolist() == [D, 0.0]  # the hem first
+    assert shapely.Polygon(prof).area == pytest.approx(D * H)
+    assert json.loads(json.dumps(fin)) == fin  # plain JSON
+
+
+def test_a_piece_that_is_no_wall_does_not_open() -> None:
+    fin, _, _ = finished(**{"features.connect_sides": "top,skirt-nowhere"})
+    assert "openings" not in fin
+    assert any("open side top" in w for w in fin["warnings"])
+    assert any("open side skirt-nowhere: no such piece" in w for w in fin["warnings"])
+    assert all(e["kind"] != "zipper" for pc in fin["pieces"] for e in pc["edges"])
+
+
+# What the box's export was before ADR-169 (the engine at c54d694, measured with it): a cover
+# without open sides is finished byte for byte as before. finished.json's parameter hash and
+# engine version are left out: the hash changes with every key added to config/defaults.yaml.
+BEFORE_HASHES = {
+    "finished": "cf3388bc025c6f219c5f234049eb44f983ae84cfc8ac2737362d3655eb99c6f2",
+    "cut.dxf": "48f4f47cedee006a202855dbdb8388ea6551c00d87d746675b0ac51f88303b5c",
+}
+
+
+def _hashes(tmp: Path, fin: dict[str, Any], pieces: list[Any], p: Any) -> dict[str, str]:
+    fin = {k: v for k, v in fin.items() if k not in ("parameter_hash", "engine_version")}
+    write_export(tmp, pieces, {**fin, "parameter_hash": "0" * 64}, p)
+    return {
+        "finished": hashlib.sha256(json.dumps(fin, sort_keys=True).encode()).hexdigest(),
+        "cut.dxf": hashlib.sha256((tmp / "cut.dxf").read_bytes()).hexdigest(),
+    }
+
+
+def test_without_open_sides_nothing_changes(tmp_path: Path) -> None:
+    fin, pieces, p = finished()
+    assert "openings" not in fin
+    assert all(e["kind"] in ("seam", "hem") for pc in fin["pieces"] for e in pc["edges"])
+    got = _hashes(tmp_path, fin, pieces, p)
+    assert got == BEFORE_HASHES
+
+
+def _opening(**over: Any) -> dict[str, Any]:
+    fin, _, _ = finished(**{"features.connect_sides": OPEN, **over})
+    return {o["piece"]: o for o in fin["openings"]}
+
+
+def test_a_double_zipper_joins_two_matching_open_sides() -> None:
+    o = _opening()
+    p = params()
+    c = connect.connector(o["skirt-right"], o["skirt-left"], p)
+    assert c["type"] == "zipper-double"
+    assert c["length_mm"] == pytest.approx(2 * H + D)
+    assert c["sliders"] == int(p["connect.double_zipper_sliders"])
+    assert connect.parts([c, c]) == {"double_zipper_m": pytest.approx(2 * (2 * H + D) / 1000),
+                                     "slider": 2.0 * c["sliders"]}  # fmt: skip
+
+
+def test_open_sides_that_do_not_match_take_no_double_zipper() -> None:
+    o = _opening()
+    p = params()
+    longer = dict(o["skirt-left"], length_mm=o["skirt-left"]["length_mm"] + 50)
+    ok, why = connect.matches(o["skirt-right"], longer, p)
+    assert not ok and "zipper runs" in why
+    with pytest.raises(CoverError, match="do not take one double zipper"):
+        connect.connector(o["skirt-right"], longer, p)
+    other = dict(o["skirt-left"], group="aspen")
+    assert not connect.matches(dict(o["skirt-right"], group="box"), other, p)[0]
+
+
+def test_a_sloping_wall_matches_its_mirror_only() -> None:
+    """A wall high at one end (S46's end walls): face to face, the high ends must meet. Two
+    left walls do not match; with one of the two members mirrored they do."""
+    prof = [[0.0, 0.0], [1000.0, 0.0], [1000.0, 400.0], [0.0, 800.0]]
+    wall = {"piece": "skirt-left", "group": "", "length_mm": 400.0 + 1077.0 + 800.0,
+            "hem_mm": 1000.0, "profile_mm": prof, "corners_mm": []}  # fmt: skip
+    mirrored = dict(wall, piece="skirt-right",
+                    profile_mm=[[1000.0 - x, y] for x, y in prof])  # fmt: skip
+    p = params()
+    assert not connect.matches(wall, wall, p)[0]
+    assert connect.matches(wall, wall, p, mirror_b=True)[0]
+    assert connect.matches(wall, mirrored, p)[0]
+
+
+def test_costing_counts_the_zipper_its_sliders_and_the_double_zipper(tmp_path: Path) -> None:
+    fin, pieces, p = finished(**{"features.connect_sides": OPEN})
+    d = tmp_path / "box"
+    d.mkdir()
+    fin["sheet"] = write_export(d, pieces, fin, p)
+    (d / "finished.json").write_text(json.dumps(fin))
+    facts = costing.model_facts(d, p)
+    assert facts["zipper_m"] == pytest.approx(2 * (2 * H + D) / 1000)
+    assert facts["slider"] == 2
+    ps = costing.default_price_set(p)
+    c = costing.costing(facts, ps)
+    codes = {x["code"]: x for x in c["lines"]}
+    assert codes["zipper"]["qty"] == pytest.approx(facts["zipper_m"])
+    assert codes["slider"]["qty"] == 2
+    assert codes["zipper"]["eur"] == pytest.approx(
+        facts["zipper_m"] * float(p["connect.zipper_eur_per_m"]), abs=0.01
+    )
+    # a price set published before ADR-169 has no zipper rows: the yaml's, marked so
+    old = costing.default_price_set(p)
+    old["components"] = [x for x in old["components"] if x["per"] not in costing.CONNECT_PER]
+    old["labour"]["operations"] = [x for x in old["labour"]["operations"]
+                                   if x["per"] not in costing.CONNECT_PER]  # fmt: skip
+    c_old = costing.costing(facts, old)
+    line = next(x for x in c_old["lines"] if x["code"] == "zipper")
+    assert "not in the published price set" in line["note"]
+    assert c_old["cost_eur"] == pytest.approx(c["cost_eur"])
+    # a cover without open sides: no zipper facts at all, its costing as before
+    plain, plain_pieces, _ = finished()
+    e = tmp_path / "plain"
+    e.mkdir()
+    plain["sheet"] = write_export(e, plain_pieces, plain, p)
+    (e / "finished.json").write_text(json.dumps(plain))
+    assert not {"zipper_m", "slider", "connect_rows"} & set(costing.model_facts(e, p))
+
+
+def test_a_sets_price_is_its_members_plus_the_double_zippers() -> None:
+    p = params()
+    ps = costing.default_price_set(p)
+    member = costing.costing({"fabric_m": 4.0, "piece": 6, "hem_m": 3.2}, ps, "m1")
+    o = _opening()
+    c = connect.connector(o["skirt-right"], o["skirt-left"], p)
+    s = costing.set_costing([{**member, "model": "m1"}, {**member, "model": "m1"}], [c], ps)
+    dz = next(x for x in s["lines"] if x["code"] == "double_zipper")
+    assert dz["qty"] == pytest.approx(c["length_mm"] / 1000)
+    assert s["connectors_cost_eur"] > 0
+    b2c = s["channels"]["b2c"]
+    assert b2c["members_shown_eur"] == pytest.approx(2 * member["channels"]["b2c"]["shown_eur"])
+    assert b2c["shown_eur"] == pytest.approx(b2c["members_shown_eur"]
+                                             + b2c["connectors_shown_eur"])  # fmt: skip
+    assert s["cost_eur"] == pytest.approx(2 * member["cost_eur"] + s["connectors_cost_eur"])
+
+
+def test_the_audit_says_check_when_an_open_side_is_no_wall_with_a_hem(tmp_path: Path) -> None:
+    from coverengine.audit import open_side_checks
+
+    (tmp_path / "pattern.json").write_text(json.dumps(box_doc()))
+    fin, _, p = finished(**{"features.connect_sides": OPEN})
+    (tmp_path / "finished.json").write_text(json.dumps(fin))
+    assert open_side_checks(tmp_path, params()) == []  # no open sides: no check at all
+    [ok] = open_side_checks(tmp_path, p)
+    assert ok["ok"] and "skirt-left 140 cm of zipper" in ok["detail"]
+    [bad] = open_side_checks(tmp_path, params(**{"features.connect_sides": "top,skirt-left"}))
+    assert not bad["ok"] and bad["detail"].startswith("top: 0 hem edges")

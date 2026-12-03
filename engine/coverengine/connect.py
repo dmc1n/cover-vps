@@ -1,0 +1,321 @@
+"""Zip sets (owner, 3 Dec 2026; ADR-169, docs/plans/zip-sets.md): covers zipped together.
+
+A cover's *open sides* (`features.connect_sides`, piece names) are side walls that come out: the
+wall is a removable panel zipped in up both verticals and over the top; the hem runs on. Every
+open side carries the same zipper half on the cover; the panel carries the other half. Two
+covers standing open side to open side are joined by a *double zipper*: one narrow tape with a
+chain on each edge, no fabric between, so no flat area where water could stand (owner, 3 Dec
+2026: "het koppelstuk moet niet breed zijn, is een dubbele rits niet beter, we willen geen
+stilstaand water in de koppelstukken"). The double zipper is a part to buy, not a piece to cut.
+
+This module:
+
+- `zipper_edges`: which edges of which pieces become zipper edges (the panel's non-hem edges
+  and its neighbours' mating edges), and why a named piece cannot open;
+- `opening`: one open side as finished.json's `openings` list keeps it (its zipper run, its
+  flat profile seen from outside, its hem line in plan for snapping, its group);
+- `zipper_marks`: the pen marks on a zipper edge and on the removable panel;
+- `matches` and `connector`: whether two open sides take one double zipper (the same zipper
+  run and the same profile, mirrored as they face each other, within `connect.match_mm`), and
+  that double zipper as a part (its length, sliders, price inputs).
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import numpy as np
+import shapely
+from numpy.typing import NDArray
+
+from coverengine.errors import CoverError
+from coverengine.params import EffectiveParams
+
+Array = NDArray[np.float64]
+ZIPPER = "zipper"
+DOUBLE = "zipper-double"
+PANEL_LABEL = "REMOVABLE SIDE PANEL"
+MARK_LABELS = 2.0  # param-ok: layout, a tick this many label heights long
+SMALL = 0.6  # param-ok: layout, small pen text in label heights
+MM_PER_M = 1000.0  # param-ok: unit conversion
+LABEL_DROP = 3.0  # param-ok: layout, the panel's label this many label heights under its centre
+
+
+def _p(params: EffectiveParams, key: str) -> float:
+    return float(params[key])  # type: ignore[arg-type]
+
+
+def open_names(params: EffectiveParams) -> list[str]:
+    """The pieces named in `features.connect_sides`, in order, without repeats."""
+    raw = str(params["features.connect_sides"] or "")
+    return list(dict.fromkeys(s.strip() for s in raw.split(",") if s.strip()))
+
+
+def _edge_indices(n: int, rng: list[int]) -> list[int]:
+    i0, i1 = rng
+    return [(i0 + j) % n for j in range((i1 - i0) % n + 1)]
+
+
+def _lowest_hem(panels: list[dict[str, Any]]) -> float | None:
+    zs = [e["z_mm"][0] for p in panels for e in p["edges"] if e["kind"] == "hem" and "z_mm" in e]
+    return min(zs) if zs else None
+
+
+def why_not(panel: dict[str, Any] | None, panels: list[dict[str, Any]],
+            params: EffectiveParams) -> str:  # fmt: skip
+    """Why this piece cannot be an open side ("" when it can): it must be a wall with one hem
+    edge at the cover's lower end and every other edge a seam to another piece."""
+    if panel is None:
+        return "no such piece"
+    hems = [e for e in panel["edges"] if e["kind"] == "hem"]
+    if len(hems) != 1:
+        return f"{len(hems)} hem edges (a wall has one, at the bottom)"
+    others = [e for e in panel["edges"] if e["kind"] != "hem"]
+    if not others or any(e["kind"] != "seam" or not e.get("mate") for e in others):
+        return "an edge other than the hem is not a seam to another piece"
+    low = _lowest_hem(panels)
+    if low is not None and "z_mm" in hems[0]:
+        reach = _p(params, "features.vent_min_height_mm")
+        if max(hems[0]["z_mm"]) > low + reach:
+            return "its hem is not at the cover's lower end"
+    return ""
+
+
+def zipper_edges(
+    panels: list[dict[str, Any]], params: EffectiveParams
+) -> tuple[set[tuple[str, int]], list[str], list[str]]:
+    """The edges that become zipper edges, as (piece, edge index); the open sides that can
+    open; warnings for the ones named that cannot. Nothing when `features.connect_sides` is
+    empty, so every other cover is finished exactly as before."""
+    names = open_names(params)
+    if not names:
+        return set(), [], []
+    by_name = {p["name"]: p for p in panels}
+    out: set[tuple[str, int]] = set()
+    ok: list[str] = []
+    warnings: list[str] = []
+    for name in names:
+        why = why_not(by_name.get(name), panels, params)
+        if why:
+            warnings.append(f"open side {name}: {why}; it stays sewn in")
+            continue
+        ok.append(name)
+        for k, e in enumerate(by_name[name]["edges"]):
+            if e["kind"] != "hem":
+                out.add((name, k))
+        for p in panels:
+            if p["name"] == name:
+                continue
+            for k, e in enumerate(p["edges"]):
+                if e["kind"] == "seam" and e.get("mate") == name:
+                    out.add((p["name"], k))
+    both = [n for n in ok if any(e.get("mate") in ok for e in by_name[n]["edges"])]
+    if both:
+        warnings.append(f"open sides {', '.join(both)} meet each other: the edge between them "
+                        "is a zipper on both panels")  # fmt: skip
+    return out, ok, warnings
+
+
+def _frame(h0: Array, h1: Array) -> tuple[Array, Array]:
+    ex = (h1 - h0) / (float(np.linalg.norm(h1 - h0)) or 1.0)
+    return ex, np.array([-ex[1], ex[0]])
+
+
+def _orient_plan(pts: Array, a: str, b: str, facing: tuple[float, float] | None,
+                 centre: Array | None) -> tuple[Array, str, str]:  # fmt: skip
+    """The hem line in plan running counter-clockwise round the cover (the cover on its left,
+    the outside on its right)."""
+    d = pts[-1] - pts[0]
+    right = np.array([d[1], -d[0]])
+    if facing is not None:
+        out = float(right @ np.asarray(facing))
+    elif centre is not None:
+        out = -float(right @ (centre - (pts[0] + pts[-1]) / 2))
+    else:
+        out = 1.0
+    if out < 0:
+        return pts[::-1], b, a
+    return pts, a, b
+
+
+def opening(
+    panel: dict[str, Any], walls: Any, params: EffectiveParams, centre: Array | None = None
+) -> tuple[dict[str, Any], list[str]]:
+    """One open side for finished.json's `openings`:
+
+    - `piece`, `group`;
+    - `length_mm`: the zipper run, the sum of the piece's non-hem edges;
+    - `hem_mm`: its hem's length;
+    - `profile_mm`: the piece's seam-to-seam outline as seen from outside the cover, the hem
+      from (0, 0) to (hem_mm, 0) running counter-clockwise round the cover (left to right seen
+      from outside), the piece above it; hem first, then the zipper run back to (0, 0);
+    - `corners_mm`: where the run turns from one edge to the next, mm along it from its start
+      (the hem's right end seen from outside);
+    - `plan_mm`: the hem line seen from above, two points in the model's frame, in the same
+      counter-clockwise direction (None without panels.npz)."""
+    warnings: list[str] = []
+    name = panel["name"]
+    outline = np.asarray(panel["outline_mm"], dtype=np.float64)
+    n = len(outline)
+    edges = panel["edges"]
+    k = next(i for i, e in enumerate(edges) if e["kind"] == "hem")
+    hem_idx = _edge_indices(n, edges[k]["range"])
+    before, after = edges[k - 1], edges[(k + 1) % len(edges)]
+    flat_ends = (str(before.get("mate") or ""), str(after.get("mate") or ""))
+    plan = None
+    forward = True  # the flat hem (outline order) runs counter-clockwise round the cover
+    hems = getattr(walls, "hems", {}) or {}
+    if name in hems:
+        pts, a, b = hems[name]
+        facing = (getattr(walls, "facing", {}) or {}).get(name)
+        pts, a, b = _orient_plan(np.asarray(pts, dtype=np.float64), a, b, facing, centre)
+        plan = [[round(float(x), 1), round(float(y), 1)] for x, y in (pts[0], pts[-1])]
+        if a != b and flat_ends == (b, a):
+            forward = False
+        elif not (a != b and flat_ends == (a, b)):
+            warnings.append(f"open side {name}: which end of its hem is which is not known "
+                            "from its neighbours; its profile may be mirrored")  # fmt: skip
+    if forward:
+        order = [(hem_idx[0] + j) % n for j in range(n)]
+    else:
+        order = [(hem_idx[-1] - j) % n for j in range(n)]
+    ring = outline[order]
+    h = len(hem_idx)
+    h0, h1 = ring[0], ring[h - 1]
+    ex, ey = _frame(h0, h1)
+    local = np.column_stack([(ring - h0) @ ex, (ring - h0) @ ey])
+    if local[:, 1].mean() < 0:  # the piece above its hem, as seen from outside
+        local[:, 1] *= -1
+    hem_len = float(edges[k]["length_2d_mm"])
+    run_len = float(sum(e["length_2d_mm"] for i, e in enumerate(edges) if i != k))
+    # the run's corners: where one non-hem edge ends and the next begins
+    bounds = {int(e["range"][j]) for i, e in enumerate(edges) if i != k for j in (0, 1)}
+    run = [*order[h - 1 :], order[0]]
+    run_pts = np.vstack([local[h - 1 :], local[:1]])
+    seg = np.linalg.norm(np.diff(run_pts, axis=0), axis=1)
+    acc = np.concatenate([[0.0], np.cumsum(seg)])
+    scale = run_len / acc[-1] if acc[-1] else 1.0
+    corners = [round(float(acc[j] * scale), 1) for j, i in enumerate(run)
+               if 0 < j < len(run) - 1 and i in bounds]  # fmt: skip
+    group = str(params["features.connect_group"] or "")
+    return {
+        "piece": name,
+        "id": panel["id"],
+        "group": group,
+        "length_mm": round(run_len, 1),
+        "hem_mm": round(hem_len, 1),
+        "profile_mm": [[round(float(x), 1), round(float(y), 1)] for x, y in local],
+        "corners_mm": corners,
+        "plan_mm": plan,
+        "zipper": str(params["connect.zipper"]),
+    }, warnings
+
+
+def _centred(text: str, at: Array, height: float) -> tuple[str, Array, float]:
+    from coverengine.export.strokefont import text_width
+
+    return text, at - [text_width(text, height) / 2, height / 2], height
+
+
+def zipper_marks(piece: Any, outline: Array, edges: list[dict[str, Any]], kinds: list[str],
+                 panel: bool, params: EffectiveParams) -> None:  # fmt: skip
+    """Pen marks: "ZIP" inside every zipper edge; on the removable panel also its label, the
+    zipper's name and a tick at both ends of the zipper run (where it meets the hem)."""
+    label = _p(params, "pen.label_height_mm")
+    n = len(outline)
+    for e, kind in zip(edges, kinds, strict=True):
+        if kind != ZIPPER:
+            continue
+        pts = outline[_edge_indices(n, e["range"])]
+        seg = np.linalg.norm(np.diff(pts, axis=0), axis=1)
+        acc = np.concatenate([[0.0], np.cumsum(seg)])
+        if acc[-1] <= 0:
+            continue
+        i = int(np.clip(np.searchsorted(acc, acc[-1] / 2) - 1, 0, len(seg) - 1))
+        t = (pts[i + 1] - pts[i]) / (seg[i] or 1.0)
+        mid = pts[i] + t * (acc[-1] / 2 - acc[i])
+        inward = np.array([-t[1], t[0]])  # counter-clockwise outline: inside on the left
+        piece.pen_text.append(_centred("ZIP", mid + inward * label * MARK_LABELS, label * SMALL))
+    if not panel:
+        return
+    k = next(i for i, e in enumerate(edges) if e["kind"] == "hem")
+    hem = outline[_edge_indices(n, edges[k]["range"])]
+    for end, nxt in ((hem[0], hem[1]), (hem[-1], hem[-2])):
+        d = end - nxt
+        d = d / (float(np.linalg.norm(d)) or 1.0)
+        piece.pen_lines.append(np.array([end, end + d * label * MARK_LABELS]))
+    centre = np.asarray(shapely.Polygon(outline).representative_point().coords[0])
+    below = centre - [0.0, LABEL_DROP * label]  # under the piece's own label
+    piece.pen_text.append(_centred(PANEL_LABEL, below, label * SMALL))
+    zipper = f"ZIP {str(params['connect.zipper']).upper()}"
+    piece.pen_text.append(_centred(zipper, below - [0.0, label], label * SMALL))
+
+
+# ---- two open sides, one double zipper -----------------------------------------------------
+
+
+def seen_from_outside(o: dict[str, Any], mirror: bool = False) -> Array:
+    """An opening's profile as seen from outside; a mirrored member's mirrored (x -> hem - x)."""
+    prof = np.asarray(o["profile_mm"], dtype=np.float64)
+    if mirror:
+        prof = prof.copy()
+        prof[:, 0] = float(o["hem_mm"]) - prof[:, 0]
+    return prof
+
+
+def matches(a: dict[str, Any], b: dict[str, Any], params: EffectiveParams,
+            mirror_a: bool = False, mirror_b: bool = False) -> tuple[bool, str]:  # fmt: skip
+    """Whether open sides `a` and `b` (finished.json openings), standing face to face, take one
+    double zipper: zipper runs within `connect.match_mm`, hem lengths too, and a's profile on
+    b's mirrored (face to face, b's left is a's right) within it. The reason when not."""
+    tol = _p(params, "connect.match_mm")
+    ga, gb = str(a.get("group") or ""), str(b.get("group") or "")
+    if ga and gb and ga != gb:
+        return False, f"groups {ga} and {gb} differ"
+    d_run = abs(float(a["length_mm"]) - float(b["length_mm"]))
+    if d_run > tol:
+        return False, (f"zipper runs {float(a['length_mm']):.0f} and {float(b['length_mm']):.0f}"
+                       f" mm differ by {d_run:.0f} mm (at most {tol:g})")  # fmt: skip
+    d_hem = abs(float(a["hem_mm"]) - float(b["hem_mm"]))
+    if d_hem > tol:
+        return False, f"hems differ by {d_hem:.0f} mm (at most {tol:g})"
+    pa = seen_from_outside(a, mirror_a)
+    # face to face: b seen from a's outside is b seen from its own outside, mirrored
+    pb = seen_from_outside(b, not mirror_b)
+    off = shapely.Polygon(pa).hausdorff_distance(shapely.Polygon(pb))
+    if off > tol:
+        return False, f"their shapes differ by {off:.0f} mm (at most {tol:g}): mirror one member?"
+    return True, ""
+
+
+def connector(a: dict[str, Any], b: dict[str, Any], params: EffectiveParams,
+              mirror_a: bool = False, mirror_b: bool = False) -> dict[str, Any]:  # fmt: skip
+    """The double zipper joining open sides `a` and `b`: a part, not a piece to cut. Raises
+    CoverError when the two do not match (`matches`)."""
+    ok, why = matches(a, b, params, mirror_a, mirror_b)
+    if not ok:
+        raise CoverError(f"{a['piece']} and {b['piece']} do not take one double zipper: {why}")
+    length = max(float(a["length_mm"]), float(b["length_mm"]))
+    return {
+        "type": DOUBLE,
+        "name": f"Double zipper {params['connect.zipper']}",
+        "length_mm": round(length, 1),
+        "sliders": int(params["connect.double_zipper_sliders"]),  # type: ignore[call-overload]
+        "corners_mm": a.get("corners_mm") or [],
+    }
+
+
+def parts(connectors: list[dict[str, Any]]) -> dict[str, float]:
+    """A set's connectors as costing facts: metres of double zipper and sliders."""
+    metres = sum(float(c["length_mm"]) for c in connectors) / MM_PER_M
+    return {
+        "double_zipper_m": round(metres, 3),
+        "slider": float(sum(int(c.get("sliders") or 0) for c in connectors)),
+    }
+
+
+def angle_of(p: Any) -> float:
+    """The direction of a plan line (two points), degrees."""
+    a, b = np.asarray(p[0], dtype=np.float64), np.asarray(p[1], dtype=np.float64)
+    return math.degrees(math.atan2(float(b[1] - a[1]), float(b[0] - a[0])))
