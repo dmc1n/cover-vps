@@ -16,6 +16,15 @@
 - PUT  /api/arrangements/{model_id}/connections   its connections (a zipper between two members,
                                              ADR-167), checked and kept without building again;
                                              at the Desk a change reopens the approval
+- POST /api/arrangements/zip                 a zip set as placed now (ADR-169): with `snap`, that
+                                             member put open side to open side on the nearest;
+                                             the open sides, the connections made where two
+                                             touch and their double zippers (nothing written)
+
+An arrangement's `kind` (ADR-169): "cover", one cover over every member (the default, and every
+arrangement made before), or "zip", each member keeps its own cover and the covers are zipped
+together where their open sides meet. A zip set builds no cover, has no cut file and does not go
+to the Desk: its members' covers do. Its price is GET /api/prices/set/{model_id} (prices.py).
 
 An arrangement is an ordinary model (`arr-<name>`): it shows in the catalogue (tag
 "arrangement") and at the Desk, and its model page has the 3D, the sizes and Unfold.
@@ -54,6 +63,7 @@ class ConnectionIn(BaseModel):
 
 class ArrangementIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
+    kind: str = "cover"  # cover | zip (ADR-169)
     members: list[MemberIn] = Field(min_length=1, max_length=20)
     model_id: str | None = None  # update this arrangement (else a new one, named after `name`)
     gap_mm: float = 0.0
@@ -69,6 +79,11 @@ class ConnectionsIn(BaseModel):
 class FootprintsIn(BaseModel):
     members: list[MemberIn] = Field(min_length=1, max_length=20)
     gap_mm: float = 0.0
+
+
+class ZipIn(BaseModel):
+    members: list[MemberIn] = Field(min_length=1, max_length=20)
+    snap: int | None = None  # this member put open side to open side on the nearest
 
 
 class SnapIn(BaseModel):
@@ -126,6 +141,7 @@ def install(app: FastAPI, store: Any, jobs: Any) -> None:
             if (d / ar.ARRANGEMENT_JSON).is_file():
                 doc = ar.read(d)
                 out.append({"id": d.name, "name": doc.get("name"), "size_mm": doc.get("size_mm"),
+                            "kind": ar.kind_of(doc),
                             "members": [m["model_id"] for m in doc.get("members", [])],
                             "stale": ar.stale(Path(store.models), doc),
                             "built": (d / "finished.json").is_file(),
@@ -165,6 +181,25 @@ def install(app: FastAPI, store: Any, jobs: Any) -> None:
             raise HTTPException(400, str(exc)) from None
         return {"member": moved.__dict__}
 
+    @app.post("/api/arrangements/zip")
+    def zip_view(body: ZipIn, request: Request) -> dict[str, Any]:
+        """A zip set as placed (ADR-169): with `snap`, that member snapped open side to open
+        side; every open side, the connections where two touch, their double zippers."""
+        require(request, "view")
+        for m in body.members:
+            member_ok(m.model_id)
+        members = [ar.Member(**m.model_dump()) for m in body.members]
+        p = params()
+        moved = None
+        try:
+            if body.snap is not None:
+                moved = ar.zip_snap(Path(store.models), members, body.snap, p)
+                members[body.snap] = moved
+            made = ar.zip_connections(Path(store.models), members, p)
+        except CoverError as exc:
+            raise HTTPException(400, str(exc)) from None
+        return {"member": moved.__dict__ if moved else None, **made}
+
     @app.post("/api/arrangements/footprints")
     def footprints(body: FootprintsIn, request: Request) -> dict[str, Any]:
         """The plans the cover can take, seen from above, before it is built (ADR-095)."""
@@ -186,8 +221,8 @@ def install(app: FastAPI, store: Any, jobs: Any) -> None:
             doc = ar.read(d)
         except (KeyError, CoverError):
             raise HTTPException(404, f"no arrangement {model_id!r}") from None
-        return {**doc, "stale": ar.stale(Path(store.models), doc), "desk": desk_of(d),
-                "built": (d / "finished.json").is_file()}  # fmt: skip
+        return {**doc, "kind": ar.kind_of(doc), "stale": ar.stale(Path(store.models), doc),
+                "desk": desk_of(d), "built": (d / "finished.json").is_file()}  # fmt: skip
 
     @app.post("/api/arrangements/{model_id}/send")
     def send(model_id: str, request: Request) -> dict[str, Any]:
@@ -202,6 +237,9 @@ def install(app: FastAPI, store: Any, jobs: Any) -> None:
             raise HTTPException(404, f"no arrangement {model_id!r}") from None
         if not (d / ar.ARRANGEMENT_JSON).is_file():
             raise HTTPException(404, f"no arrangement {model_id!r}")
+        if ar.kind_of(ar.read(d)) == "zip":
+            raise HTTPException(409, "a zip set has no cut file of its own: its members' covers "
+                                "go to the Desk")  # fmt: skip
         job = jobs.latest(model_id)
         if job and job.get("status") in ("queued", "running"):
             raise HTTPException(409, "the cover is still being built: send it when it is ready")
@@ -220,6 +258,9 @@ def install(app: FastAPI, store: Any, jobs: Any) -> None:
             old = ar.read(d)
         except (KeyError, CoverError):
             raise HTTPException(404, f"no arrangement {model_id!r}") from None
+        if ar.kind_of(old) == "zip":
+            raise HTTPException(409, "a zip set's connections are made where open sides touch: "
+                                "move the members instead")  # fmt: skip
         try:
             checked = ar.check_connections([c.model_dump() for c in body.connections],
                                            ar.member_rects(old), params())  # fmt: skip
@@ -251,6 +292,20 @@ def install(app: FastAPI, store: Any, jobs: Any) -> None:
                 model_id, n = f"{ar.slug(body.name)}-{n}", n + 1
         d = Path(store.models) / model_id
         members = [ar.Member(**m.model_dump()) for m in body.members]
+        if body.kind not in ar.KINDS:
+            raise HTTPException(400, f"kind: one of {', '.join(ar.KINDS)}")
+        before = ar.read(d) if (d / ar.ARRANGEMENT_JSON).is_file() else None
+        if before is not None and ar.kind_of(before) != body.kind:
+            raise HTTPException(409, f"{model_id} is a {ar.kind_of(before)} arrangement: its "
+                                "kind is chosen when it is made")  # fmt: skip
+        if body.kind == "zip":  # each member keeps its own cover: nothing to build (ADR-169)
+            try:
+                made = ar.write_zip(Path(store.models), model_id, body.name, members, params())
+            except CoverError as exc:
+                raise HTTPException(400, str(exc)) from None
+            keys = ("connections", "connectors", "open_sides")
+            return {"model_id": model_id, "kind": "zip", "job": None,
+                    **{k: made[k] for k in keys}}  # fmt: skip
         footprint = body.footprint or str(params()["arrange.footprint"])
         if footprint not in ar.FOOTPRINTS:
             raise HTTPException(400, f"footprint: one of {', '.join(ar.FOOTPRINTS)}")

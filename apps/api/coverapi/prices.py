@@ -819,6 +819,37 @@ def install(app: FastAPI, auth: Any, store: Any) -> None:
             out["costing_error"] = f"cannot cost with these numbers: {exc}"
         return out
 
+    @app.get("/api/prices/set/{model_id}")
+    def set_price(model_id: str, request: Request) -> dict[str, Any]:
+        """A zip set's price (ADR-169): its members' own costings plus the double zippers
+        between them, under the live price set (or ?set=draft). Members not calculated yet are
+        named; their price is missing from the total. Editors and admins, as every price."""
+        from coverengine import arrange as ar
+        from coverengine import connect
+
+        require(request, "edit")
+        try:
+            d = Path(store.model_dir(model_id))
+            doc = ar.read(d)
+        except (KeyError, CoverError):
+            raise HTTPException(404, f"no arrangement {model_id!r}") from None
+        if ar.kind_of(doc) != "zip":
+            raise HTTPException(400, "not a zip set: its price is its own cover's")
+        ps = which(request.query_params.get("set"))
+        members, missing = [], []
+        for m in doc.get("members") or []:
+            f = facts.get(str(m["model_id"]))
+            if f is None:
+                missing.append(m["model_id"])
+                continue
+            c = costing.costing(f, ps, m["model_id"])
+            members.append({**c, "model": m["model_id"], "name": f["name"]})
+        p = reg.resolve()
+        out = costing.set_costing(members, list(doc.get("connectors") or []), ps,
+                                  costing.connect_rows(p))  # fmt: skip
+        return {**out, "model": model_id, "name": doc.get("name"), "missing": missing,
+                "parts": connect.parts(list(doc.get("connectors") or []))}  # fmt: skip
+
     @app.get("/api/prices/costing")
     def get_costing(request: Request) -> dict[str, Any]:
         require(request, "edit")
