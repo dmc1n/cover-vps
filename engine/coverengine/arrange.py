@@ -14,6 +14,15 @@ at one height, the pieces fit the roll.
 `arrangement.json` in the new model keeps the members, their places and each member's
 version, so the cover can be made again when a member changes.
 
+A person may also draw connections between two members (ADR-167): a zipper, later a double
+zipper, keder, velcro or snaps, from a point on one member's plan outline to a point on
+another's. They are kept in arrangement.json's `connections` (an arrangement without that key
+has none) in the plan's millimetres, the members' own frame (x_mm, y_mm), and checked against the
+members' plan rectangles: two different members, each end on its member's outline within
+`arrange.connection_tolerance_mm`, a length between `arrange.connection_min_mm` and
+`arrange.connection_max_mm`, and the line not running across a member. They do not change the
+cover yet.
+
 Units mm, Z up, the front at -y (as every imported model).
 """
 
@@ -43,6 +52,9 @@ CLOSE_MM = 5.0  # param-ok: the footprint's slits closed and its outline smoothe
 # follow the members (their rectangles joined, sharp inner corners), one rectangle round
 # everything, or the smoothed box of the first version (slanted walls across an L's corner).
 FOOTPRINTS = ("follow", "box", "smooth")
+# Every connection kind the data knows (ADR-167); a person may draw those named in
+# `arrange.connection_types` (zipper for now).
+CONNECTION_TYPES = ("zipper", "zipper-double", "keder", "velcro", "snap")
 
 
 @dataclass
@@ -177,30 +189,45 @@ def slug(name: str) -> str:
 
 
 def write(models: Path, model_id: str, name: str, members: list[Member],
-          gap_mm: float = 0.0, footprint: str = "follow") -> Path:  # fmt: skip
+          gap_mm: float = 0.0, footprint: str = "follow",
+          connections: list[dict[str, Any]] | None = None, params: Any = None) -> Path:  # fmt: skip
     """The arrangement's furniture as one GLB (mm, Z up) and its arrangement.json in the new
     model's folder; the caller imports the GLB (`cover import --units mm --up z`).
-    `footprint` is the cover's plan chosen on the page (ADR-095): follow, box or smooth."""
+    `footprint` is the cover's plan chosen on the page (ADR-095): follow, box or smooth.
+    `connections` (ADR-167) are checked against the members as placed (with `params`, the
+    company's limits) before anything is written."""
     if footprint not in FOOTPRINTS:
         raise CoverError(f"footprint: one of {', '.join(FOOTPRINTS)}")
+    whole, rects = combined(models, members)
+    doc: dict[str, Any] = {
+        "format_version": 1, "id": model_id, "name": name, "gap_mm": gap_mm,
+        "footprint": footprint,
+        "members": [{**asdict(m), "version": version(models, m.model_id), "plan_mm": r}
+                    for m, r in zip(members, rects, strict=True)],
+        "size_mm": [round(float(x), 1) for x in whole.extents],
+        "time": time.time()}  # fmt: skip
+    if connections:
+        if params is None:
+            from coverengine.params import Registry
+
+            params = Registry.load(None).resolve()
+        doc["connections"] = check_connections(connections, member_rects(doc), params)
     out = models / model_id
     out.mkdir(parents=True, exist_ok=True)
-    whole, rects = combined(models, members)
     src = out / SOURCE_GLB
     whole.export(src)
-    doc = {"format_version": 1, "id": model_id, "name": name, "gap_mm": gap_mm,
-           "footprint": footprint,
-           "members": [{**asdict(m), "version": version(models, m.model_id), "plan_mm": r}
-                       for m, r in zip(members, rects, strict=True)],
-           "size_mm": [round(float(x), 1) for x in whole.extents],
-           "time": time.time()}  # fmt: skip
-    tmp = out / (ARRANGEMENT_JSON + ".tmp")
-    tmp.write_text(json.dumps(doc, indent=2) + "\n")
-    tmp.replace(out / ARRANGEMENT_JSON)
+    save(out, doc)
     from coverengine.io import kind
 
     kind.confirm(out, kind.PRODUCT)  # furniture by construction: no "what is this file?" check
     return src
+
+
+def save(model_dir: Path, doc: dict[str, Any]) -> None:
+    """arrangement.json written whole, at once."""
+    tmp = model_dir / (ARRANGEMENT_JSON + ".tmp")
+    tmp.write_text(json.dumps(doc, indent=2) + "\n")
+    tmp.replace(model_dir / ARRANGEMENT_JSON)
 
 
 def read(model_dir: Path) -> dict[str, Any]:
@@ -227,6 +254,97 @@ def plan_rects(doc: dict[str, Any]) -> list[list[list[float]]]:
     pts = np.asarray([p for r in rects for p in r], dtype=np.float64)
     shift = -(pts.min(axis=0) + pts.max(axis=0)) / 2
     return [[[float(x + shift[0]), float(y + shift[1])] for x, y in r] for r in rects]
+
+
+def member_rects(doc: dict[str, Any]) -> list[list[list[float]]]:
+    """Every member's plan rectangle in the members' own frame (their x_mm, y_mm; the page's
+    plan), where connections are drawn (ADR-167). plan_mm is the same rectangle moved with the
+    whole arrangement's centring: moved back so its middle is the member's place."""
+    out = []
+    members = doc.get("members") or []
+    if members and all(m.get("plan_mm") for m in members):
+        for m in members:
+            r = np.asarray(m["plan_mm"], dtype=np.float64)
+            shift = np.array([float(m.get("x_mm") or 0.0), float(m.get("y_mm") or 0.0)])
+            shift -= (r.min(axis=0) + r.max(axis=0)) / 2
+            out.append([[float(x), float(y)] for x, y in r + shift])
+        return out
+    for m in members:
+        size = (m.get("version") or {}).get("size_mm")
+        if not size:
+            raise CoverError(f"{m.get('model_id')}: its size is not recorded; build it again")
+        out.append(rect(float(size[0]), float(size[1]), Member.of(m)))
+    return out
+
+
+def connections(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    """The arrangement's connections (ADR-167); none in one made before them."""
+    return list(doc.get("connections") or [])
+
+
+def _end(raw: Any, n: int, where: str) -> tuple[int, float, float]:
+    if not isinstance(raw, dict):
+        raise CoverError(f"{where}: a member and a point (x_mm, y_mm)")
+    try:
+        k, x, y = int(raw["member"]), float(raw["x_mm"]), float(raw["y_mm"])
+    except (KeyError, TypeError, ValueError):
+        raise CoverError(f"{where}: a member and a point (x_mm, y_mm)") from None
+    if not (0 <= k < n):
+        raise CoverError(f"{where}: no member {k + 1} in this arrangement")
+    if not (math.isfinite(x) and math.isfinite(y)):
+        raise CoverError(f"{where}: the point is not a number")
+    return k, x, y
+
+
+def check_connections(
+    raw: list[dict[str, Any]], rects: list[list[list[float]]], params: Any
+) -> list[dict[str, Any]]:
+    """The connections drawn on the page, checked against the members' plan rectangles (in the
+    members' frame, `member_rects`) and the company's limits: a known kind the page may draw,
+    two different members, each end on its member's outline within the tolerance (and put on
+    it), a length within the limits, and the line not running across a member. Returns them
+    as stored, numbered c1, c2, ...; the first fault raises CoverError naming the connection."""
+    import shapely
+
+    allowed = [t.strip() for t in str(params["arrange.connection_types"]).split(",") if t.strip()]
+    tol = float(params["arrange.connection_tolerance_mm"])
+    lo, hi = float(params["arrange.connection_min_mm"]), float(params["arrange.connection_max_mm"])
+    polys = [shapely.Polygon(r) for r in rects]
+    out = []
+    for i, c in enumerate(raw):
+        where = f"connection {i + 1}"
+        kind = str((c or {}).get("type") or "zipper")
+        if kind not in CONNECTION_TYPES or kind not in allowed:
+            raise CoverError(f"{where}: type one of {', '.join(allowed)}")
+        ka, xa, ya = _end(c.get("a"), len(rects), f"{where}, first end")
+        kb, xb, yb = _end(c.get("b"), len(rects), f"{where}, second end")
+        if ka == kb:
+            raise CoverError(f"{where}: its ends must be on two different members")
+        ends = []
+        for k, x, y, which in ((ka, xa, ya, "first"), (kb, xb, yb, "second")):
+            edge = polys[k].exterior
+            p = shapely.Point(x, y)
+            off = edge.distance(p)
+            if off > tol:
+                raise CoverError(f"{where}, {which} end: {off:.0f} mm from member {k + 1}'s "
+                                 f"outline (at most {tol:g} mm)")  # fmt: skip
+            on = edge.interpolate(edge.project(p))
+            edge_no = min(range(len(rects[k])), key=lambda e: shapely.LineString(
+                [rects[k][e], rects[k][(e + 1) % len(rects[k])]]).distance(on))  # fmt: skip
+            ends.append({"member": k, "x_mm": round(on.x, 1), "y_mm": round(on.y, 1),
+                         "edge": edge_no})  # fmt: skip
+        a, b = ends
+        line = shapely.LineString([(a["x_mm"], a["y_mm"]), (b["x_mm"], b["y_mm"])])
+        length = line.length
+        if length < lo or length > hi:
+            raise CoverError(f"{where}: {length:.0f} mm long, it must be {lo:g} to {hi:g} mm")
+        for k, poly in enumerate(polys):
+            inner = poly.buffer(-tol)
+            if not inner.is_empty and line.intersects(inner):
+                raise CoverError(f"{where}: the line runs across member {k + 1}")
+        out.append({"id": f"c{i + 1}", "type": kind, "a": a, "b": b,
+                    "length_mm": round(length, 1)})  # fmt: skip
+    return out
 
 
 def footprint_of(doc: dict[str, Any], params: Any) -> str:
@@ -265,13 +383,18 @@ def plan_view(doc: dict[str, Any], params: Any) -> dict[str, Any]:
 
 def placement(doc: dict[str, Any]) -> dict[str, Any]:
     """What an approval of the arrangement covers besides its files: the members, their places,
-    the gap and the plan. A change here reopens the approval (ADR-115)."""
+    the gap, the plan and the connections (ADR-167). A change here reopens the approval
+    (ADR-115)."""
     keys = ("model_id", "x_mm", "y_mm", "rot_deg", "mirror")
-    return {
+    out = {
         "members": [{k: m.get(k) for k in keys} for m in doc.get("members") or []],
         "gap_mm": float(doc.get("gap_mm") or 0.0),
         "footprint": doc.get("footprint"),
     }
+    if doc.get("connections"):  # only when there are some: older approvals stay as they were
+        out["connections"] = [{k: c.get(k) for k in ("type", "a", "b")}
+                              for c in doc["connections"]]  # fmt: skip
+    return out
 
 
 def footprints(

@@ -37,7 +37,16 @@ def test_place_snap_and_build_one_cover(app: Any) -> None:
     assert c.get("/api/arrangements/settings").json()["footprint"] == "follow"
     bad = {"name": "x", "members": [members[0], snapped], "footprint": "round"}
     assert c.post("/api/arrangements", json=bad).status_code == 400
-    r = c.post("/api/arrangements", json={"name": "Two boxes", "members": [members[0], snapped]})
+    # a zipper along the joint (x 400), checked before anything is written (ADR-167)
+    zipper = {"type": "zipper", "a": {"member": 0, "x_mm": 400, "y_mm": 250},
+              "b": {"member": 1, "x_mm": 400, "y_mm": -250}}  # fmt: skip
+    same = {**zipper, "b": {"member": 0, "x_mm": -400, "y_mm": 0}}
+    bad = {"name": "Two boxes", "members": [members[0], snapped], "connections": [same]}
+    r = c.post("/api/arrangements", json=bad)
+    assert r.status_code == 400 and "different members" in r.json()["detail"]
+    assert not (Path(app.state.store.models) / "arr-two-boxes").exists()
+    r = c.post("/api/arrangements", json={"name": "Two boxes", "members": [members[0], snapped],
+                                          "connections": [zipper]})  # fmt: skip
     assert r.status_code == 200, r.text
     built = r.json()
     assert built["model_id"] == "arr-two-boxes" and built["size_mm"][0] == pytest.approx(
@@ -52,6 +61,7 @@ def test_place_snap_and_build_one_cover(app: Any) -> None:
     one = c.get("/api/arrangements/arr-two-boxes").json()
     assert one["members"][1]["model_id"] == "box-b"
     assert one["footprint"] == "follow"  # the plan it was built with, stored
+    assert [x["length_mm"] for x in one["connections"]] == [500.0]
     # to the Desk, approved there; a change of plan reopens the approval (ADR-115)
     assert one["desk"]["status"] == "new" and one["desk"]["dxf_ok"] is False
     sent = c.post("/api/arrangements/arr-two-boxes/send").json()["desk"]
@@ -65,6 +75,8 @@ def test_place_snap_and_build_one_cover(app: Any) -> None:
     assert r.json()["desk"]["status"] == "ai-checked"
     assert r.json()["desk"]["last"]["action"] == "changed after approval"
     assert "plan follow → box" in r.json()["desk"]["last"]["text"]
+    kept = c.get("/api/arrangements/arr-two-boxes").json()["connections"]
+    assert len(kept) == 1  # built again without naming them: kept, checked again
     assert c.get("/api/models/arr-two-boxes/files/cut.dxf").status_code == 403
     job = app.state.jobs.wait(r.json()["job"]["id"], 900)
     assert job["status"] == "done", job

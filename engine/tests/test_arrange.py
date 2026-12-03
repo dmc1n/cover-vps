@@ -210,3 +210,80 @@ def test_older_arrangements_without_plan_rectangles_still_get_them() -> None:
     assert b.min(axis=0) == pytest.approx([100, -400]) and b.max(axis=0) == pytest.approx(
         [700, 400]
     )
+
+
+# ---- connections between members (ADR-167) --------------------------------------------------
+
+PARAMS = Registry.load().resolve()
+# A (1300 x 2000) at x -1050 and B (2100 x 1000) at x 650: touching along x = -400
+DOC: dict[str, Any] = {
+    "members": [
+        {"model_id": "a", "x_mm": -1050.0, "y_mm": 0.0, "version": {"size_mm": [1300, 2000]}},
+        {"model_id": "b", "x_mm": 650.0, "y_mm": 0.0, "version": {"size_mm": [2100, 1000]}},
+    ]
+}
+
+
+def _zip(a: tuple[int, float, float], b: tuple[int, float, float]) -> dict[str, Any]:
+    end = lambda e: {"member": e[0], "x_mm": e[1], "y_mm": e[2]}  # noqa: E731
+    return {"type": "zipper", "a": end(a), "b": end(b)}
+
+
+def test_a_zipper_between_two_members_is_checked_and_put_on_their_outlines() -> None:
+    rects = ar.member_rects(DOC)
+    # along the joint: from A's right side to B's left side, the ends a few mm off the outline
+    out = ar.check_connections([_zip((0, -390, 480), (1, -412, -490))], rects, PARAMS)
+    assert out == [{"id": "c1", "type": "zipper",
+                    "a": {"member": 0, "x_mm": -400.0, "y_mm": 480.0, "edge": 1},
+                    "b": {"member": 1, "x_mm": -400.0, "y_mm": -490.0, "edge": 3},
+                    "length_mm": 970.0}]  # fmt: skip
+    # the members' frame: plan_mm (centred with the whole) gives the same rectangles
+    shifted = {"members": [{**m, "plan_mm": [[x + 50, y - 20] for x, y in r]}
+                           for m, r in zip(DOC["members"], rects, strict=True)]}  # fmt: skip
+    assert np.allclose(ar.member_rects(shifted), rects)
+
+
+def test_wrong_connections_are_refused_with_the_reason() -> None:
+    rects = ar.member_rects(DOC)
+    tol = float(PARAMS["arrange.connection_tolerance_mm"])  # type: ignore[arg-type]
+    lo = float(PARAMS["arrange.connection_min_mm"])  # type: ignore[arg-type]
+    hi = float(PARAMS["arrange.connection_max_mm"])  # type: ignore[arg-type]
+    cases = [
+        ([_zip((0, -1700, 0), (0, -400, 0))], "two different members"),
+        ([_zip((0, -1050, 0), (1, -400, 400))], "from member 1's outline"),  # A's middle
+        ([_zip((0, -400, 400), (1, 650, 500 + tol + 10))], "from member 2's outline"),
+        ([_zip((0, -400, 400), (5, 0, 0))], "no member 6"),
+        ([_zip((0, -400, 400), (1, -400, 400 - lo / 2))], f"must be {lo:g} to {hi:g} mm"),
+        # A's far left side to B: the line runs across A
+        ([_zip((0, -1700, 0), (1, 1700, 0))], "across member 1"),
+        ([{**_zip((0, -400, 400), (1, -400, -400)), "type": "velcro"}], "type one of zipper"),
+        ([{"type": "zipper", "a": {"member": 0}, "b": {}}], "a member and a point"),
+    ]
+    for raw, why in cases:
+        with pytest.raises(Exception, match=why):
+            ar.check_connections(raw, rects, PARAMS)
+    # too long: two members far apart, the line along nothing
+    far = {"members": [DOC["members"][0], {**DOC["members"][1], "x_mm": 650.0 + hi}]}
+    with pytest.raises(Exception, match="must be"):
+        ar.check_connections([_zip((0, -400, 900), (1, -400 + hi, 450))],
+                             ar.member_rects(far), PARAMS)  # fmt: skip
+
+
+def test_an_arrangement_without_connections_is_read_as_before(models: Path) -> None:
+    doc = {"members": DOC["members"], "gap_mm": 0.0, "footprint": "follow"}
+    assert ar.connections(doc) == []
+    assert "connections" not in ar.placement(doc)  # older approvals are not reopened
+    with_one = {**doc, "connections": ar.check_connections(
+        [_zip((0, -400, 400), (1, -400, -400))], ar.member_rects(doc), PARAMS)}  # fmt: skip
+    assert ar.placement(with_one)["connections"][0]["type"] == "zipper"
+    # written with the arrangement, checked against the members as placed
+    a, b = ar.Member("box-a"), ar.Member("box-b", 800, 0)  # touching along x = 400
+    ar.write(models, "arr-zip", "Zip", [a, b], connections=[_zip((0, 400, 200), (1, 400, -200))])
+    kept = ar.read(models / "arr-zip")["connections"]
+    assert kept[0]["length_mm"] == pytest.approx(400) and kept[0]["a"]["x_mm"] == 400
+    with pytest.raises(Exception, match="different members"):
+        ar.write(models, "arr-zip-bad", "Bad", [a, b],
+                 connections=[_zip((0, 400, 200), (0, -400, 200))])  # fmt: skip
+    assert not (models / "arr-zip-bad").exists()  # nothing written
+    ar.write(models, "arr-zip", "Zip", [a, b])
+    assert "connections" not in ar.read(models / "arr-zip")

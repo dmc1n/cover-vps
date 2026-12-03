@@ -4,9 +4,12 @@ import { Info, Icon, StatusChip } from "./icons";
 // or snap one member against another's side. "Build cover" makes the arrangement a model
 // (arr-<name>) and calculates its cover like any model. "Send to the Desk" puts it before Rens or
 // Wout for approval; a change after that sends it back for approval by itself (ADR-115).
+// Connections (ADR-167): "Add zipper", then a point on one member's outline and one on another's;
+// the server checks them (two members, ends on the outlines, length) and keeps them.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, jobFinished, type Job, type ModelBrief } from "./api";
-import { arrangementHref, deskHref, modelHref } from "./nav";
+import { arrangementHref, deskHref, isEditor, modelHref } from "./nav";
+import { useSession } from "./Session";
 
 interface Member {
   model_id: string;
@@ -15,6 +18,30 @@ interface Member {
   rot_deg: number;
   mirror: boolean;
 }
+/** One end of a connection: a point on a member's outline, in the plan (mm). */
+interface End {
+  member: number;
+  x_mm: number;
+  y_mm: number;
+}
+/** A connection between two members (ADR-167): zipper for now. */
+interface Connection {
+  id?: string;
+  type: string;
+  a: End;
+  b: End;
+  length_mm?: number;
+}
+const CONNECTION_NAMES: Record<string, string> = {
+  zipper: "Zipper",
+  "zipper-double": "Double zipper",
+  keder: "Keder",
+  velcro: "Velcro",
+  snap: "Snaps",
+};
+const span = (c: Connection) =>
+  c.length_mm ?? Math.hypot(c.b.x_mm - c.a.x_mm, c.b.y_mm - c.a.y_mm);
+
 interface Outline {
   model_id: string;
   size_mm: number[];
@@ -211,9 +238,13 @@ function DeskStatus({
   );
 }
 
-async function call<T>(url: string, body?: unknown): Promise<T> {
+async function call<T>(
+  url: string,
+  body?: unknown,
+  method?: string,
+): Promise<T> {
   const r = await fetch(url, {
-    method: body === undefined ? "GET" : "POST",
+    method: method ?? (body === undefined ? "GET" : "POST"),
     headers:
       body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -255,6 +286,8 @@ const COLOURS = [
 ];
 
 export function Arrangements({ openId }: { openId?: string | null } = {}) {
+  const { user } = useSession();
+  const editor = isEditor(user);
   const [models, setModels] = useState<ModelBrief[]>([]);
   const [listed, setListed] = useState<Listed[]>([]);
   const [settings, setSettings] = useState<Settings>({
@@ -282,6 +315,10 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
   // where the arrangement being edited stands at the Desk (ADR-115)
   const [desk, setDesk] = useState<DeskInfo | null>(null);
   const [hasCover, setHasCover] = useState(false);
+  // connections between members (ADR-167); `picking` is the first end while one is drawn
+  const [connections, setConnections] = useState<Connection[]>([]);
+  const [connecting, setConnecting] = useState(false);
+  const [picking, setPicking] = useState<End | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{
     i: number;
@@ -464,9 +501,13 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
         model_id: editing,
         gap_mm: settings.gap_mm,
         footprint: plan,
+        connections: connections.map(({ type, a, b }) => ({ type, a, b })),
       });
       setEditing(r.model_id);
       setBuilt(r.model_id);
+      call<{ connections?: Connection[] }>(`/api/arrangements/${r.model_id}`)
+        .then((d) => setConnections(d.connections ?? []))
+        .catch(() => undefined);
       setBuiltFootprint(r.footprint);
       setJob(r.job);
       if (r.desk) setDesk(r.desk);
@@ -480,7 +521,11 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
       name: string;
       members: Member[];
       footprint?: string;
+      connections?: Connection[];
     }>(`/api/arrangements/${id}`);
+    setConnections(doc.connections ?? []); // none in one made before ADR-167
+    setConnecting(false);
+    setPicking(null);
     // arrangements made before ADR-095 have no choice stored: they were built smoothed, and
     // the default plan is offered for the next build
     setFootprint(doc.footprint ?? settings.footprint ?? "follow");
@@ -506,6 +551,46 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
     if (openId && openId !== editing) void open(openId).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openId]);
+  /** The connections as they are now: kept on the server when the arrangement exists (checked
+   * there), else with the next "Build cover". */
+  const saveConnections = async (next: Connection[]) => {
+    setMsg("");
+    if (!editing) {
+      setConnections(next);
+      return true;
+    }
+    try {
+      const r = await call<{ connections: Connection[]; desk: DeskInfo }>(
+        `/api/arrangements/${editing}/connections`,
+        { connections: next.map(({ type, a, b }) => ({ type, a, b })) },
+        "PUT",
+      );
+      setConnections(r.connections);
+      setDesk(r.desk);
+      return true;
+    } catch (e) {
+      setMsg(String((e as Error).message ?? e));
+      return false;
+    }
+  };
+  const pick = async (i: number, e: React.PointerEvent) => {
+    const p = toPlan(e);
+    const end = { member: i, x_mm: Math.round(p.x), y_mm: Math.round(p.y) };
+    if (!picking) {
+      setPicking(end);
+      return;
+    }
+    if (picking.member === i) {
+      setMsg("Choose the second point on another member.");
+      return;
+    }
+    const ok = await saveConnections([
+      ...connections,
+      { type: "zipper", a: picking, b: end },
+    ]);
+    setPicking(null);
+    if (ok) setConnecting(false);
+  };
   const found =
     search.length < 2
       ? []
@@ -624,8 +709,15 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
             {placed.map((rings, i) => (
               <g
                 key={i}
-                className={sel === i ? "arrange-member on" : "arrange-member"}
+                className={
+                  (sel === i ? "arrange-member on" : "arrange-member") +
+                  (connecting ? " picking" : "")
+                }
                 onPointerDown={(e) => {
+                  if (connecting) {
+                    void pick(i, e);
+                    return;
+                  }
                   const p = toPlan(e);
                   setSel(i);
                   drag.current = {
@@ -661,6 +753,45 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
                 )}
               </g>
             ))}
+            {connections.map((c, k) => {
+              const r = view.w / 160;
+              const mx = (c.a.x_mm + c.b.x_mm) / 2;
+              const my = (c.a.y_mm + c.b.y_mm) / 2;
+              return (
+                <g
+                  key={k}
+                  className="arrange-conn"
+                  data-testid="arr-connection"
+                >
+                  <line
+                    x1={c.a.x_mm}
+                    y1={-c.a.y_mm}
+                    x2={c.b.x_mm}
+                    y2={-c.b.y_mm}
+                    strokeWidth={view.w / 260}
+                  />
+                  <circle cx={c.a.x_mm} cy={-c.a.y_mm} r={r} />
+                  <circle cx={c.b.x_mm} cy={-c.b.y_mm} r={r} />
+                  <text
+                    x={mx}
+                    y={-my - r * 1.6}
+                    fontSize={view.w / 60}
+                    textAnchor="middle"
+                  >
+                    {CONNECTION_NAMES[c.type] ?? c.type} ·{" "}
+                    {(span(c) / 10).toFixed(1)} cm
+                  </text>
+                </g>
+              );
+            })}
+            {picking && (
+              <circle
+                className="arrange-conn-pick"
+                cx={picking.x_mm}
+                cy={-picking.y_mm}
+                r={view.w / 160}
+              />
+            )}
           </svg>
         </section>
 
@@ -688,6 +819,60 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
               </li>
             ))}
           </ol>
+          {(connections.length > 0 || (editor && members.length > 1)) && (
+            <div className="arrange-conns">
+              <h3>
+                <Icon name="arrangements" />
+                Connections
+              </h3>
+              <ul>
+                {connections.map((c, k) => (
+                  <li key={k}>
+                    {CONNECTION_NAMES[c.type] ?? c.type} {c.a.member + 1} ↔{" "}
+                    {c.b.member + 1}
+                    <span className="muted">
+                      {" "}
+                      {(span(c) / 10).toFixed(1)} cm
+                    </span>
+                    {editor && (
+                      <button
+                        className="link"
+                        aria-label={`Remove connection ${k + 1}`}
+                        onClick={() =>
+                          void saveConnections(
+                            connections.filter((_, j) => j !== k),
+                          )
+                        }
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {editor && members.length > 1 && (
+                <div className="row">
+                  <button
+                    className={connecting ? "on" : ""}
+                    aria-pressed={connecting}
+                    onClick={() => {
+                      setConnecting(!connecting);
+                      setPicking(null);
+                    }}
+                  >
+                    {connecting ? "Cancel" : "Add zipper"}
+                  </button>
+                  {connecting && (
+                    <span className="muted">
+                      {picking
+                        ? `Now a point on another member's edge.`
+                        : "Click a point on a member's edge."}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           {sel !== null && members[sel] && (
             <div className="arrange-tools">
               <div className="row">
@@ -724,6 +909,18 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
                   className="danger"
                   onClick={() => {
                     setMembers((ms) => ms.filter((_, k) => k !== sel));
+                    // its connections go with it; the others keep their members
+                    const at = (k: number) => (k > sel ? k - 1 : k);
+                    setConnections((cs) =>
+                      cs
+                        .filter((c) => c.a.member !== sel && c.b.member !== sel)
+                        .map((c) => ({
+                          ...c,
+                          a: { ...c.a, member: at(c.a.member) },
+                          b: { ...c.b, member: at(c.b.member) },
+                        })),
+                    );
+                    setPicking(null);
                     setSel(null);
                   }}
                 >

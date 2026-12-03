@@ -677,6 +677,11 @@ arrange:                         # furniture placed together, one cover over the
                                  # a hip seam where it meets the front slope (Rens, 15 Oct 2026, QUESTIONS 59:
                                  # "ja, ook naar de zijkanten"). Not for plan_members.json models (ADR-117)
   cell_mm: 20                    # follow and box: grid for the room and the water check (mm)
+  connection_types: zipper       # connections a person may draw between two members on the page (ADR-167),
+                                 # comma separated; known: zipper, zipper-double, keder, velcro, snap
+  connection_tolerance_mm: 30    # to confirm: a connection's end lies on its member's plan outline within this
+  connection_min_mm: 50          # to confirm: a connection is at least this long (its ends in the plan)
+  connection_max_mm: 5000        # to confirm: ... and at most this long
 
 suggest:                         # "start from a photo or a link" in the configurator (ADR-086)
   per_hour: 10                   # [server-only] suggestions per visitor per hour (the AI costs a little each)
