@@ -6458,3 +6458,8 @@ double zipper = € 1,995.85 B2C. The vent on each end wall stays on the removab
   both verticals and the top; grey pieces say why not on a click. The tick boxes stay, folded
   under "List". Better later: the 3D viewer with clickable panels, if the owner asks for it.
   Browser check: `apps/web/e2e/zip_sets.py` steps 1 and 2.
+
+- A cover added to a zip set clicks on at once (owner, 4 Dec 2026: "het vastklikken is
+  makkelijker, je kunt ze dan altijd verschuiven"): `arrange.zip_attach` puts it against a free
+  open side of the others, the newest member's first, one that takes a double zipper with one of
+  its own; three S46 added in a row make the arc. Dragging still snaps as before.

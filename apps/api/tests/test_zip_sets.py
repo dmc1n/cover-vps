@@ -226,6 +226,14 @@ def test_a_zip_set_snaps_connects_and_is_kept_without_a_cover(app: Any, tmp_path
     assert vera.post("/api/arrangements", json={**bad, "kind": "tent"}).status_code == 400
 
 
+def test_a_cover_added_to_a_zip_set_clicks_on_wherever_it_was_put(app: Any) -> None:
+    vera = login(app, "vera")
+    members = [{"model_id": "box-z"}, {"model_id": "box-z", "x_mm": 8000, "y_mm": 3000}]
+    r = vera.post("/api/arrangements/zip", json={"members": members, "attach": 1})
+    assert r.status_code == 200, r.text
+    assert len(r.json()["connections"]) == 1 and r.json()["member"]["x_mm"] != 8000
+
+
 def test_a_zip_sets_price_is_its_members_plus_the_double_zippers(app: Any) -> None:
     vera, vic = login(app, "vera"), login(app, "vic")
     members = [{"model_id": "box-z"}, {"model_id": "box-z", "x_mm": W + 2 * C}]

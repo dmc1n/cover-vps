@@ -598,6 +598,12 @@ def zip_snap(models: Path, members: list[Member], i: int, params: Any) -> Member
     q = min(near, key=lambda x: x[0])[1]
     p = min(mine, key=lambda p: (not connect.matches(q.opening, p.opening, params, q.mirror,
                                                      p.mirror)[0], gap(p, q)))  # fmt: skip
+    return _put(models, members, i, p, q, cache)
+
+
+def _put(models: Path, members: list[Member], i: int, p: PlacedSide, q: PlacedSide,
+         cache: dict[str, Any]) -> Member:  # fmt: skip
+    """Member i turned and moved so its open side `p` lies on `q` in the opposite direction."""
     m = Member(**asdict(members[i]))
     m.rot_deg = round((m.rot_deg + _angle(q) + 180.0 - _angle(p)) % 360.0, 4)
     moved = [*members[:i], m, *members[i + 1 :]]
@@ -607,6 +613,44 @@ def zip_snap(models: Path, members: list[Member], i: int, params: Any) -> Member
     m.x_mm = round(m.x_mm + float(delta[0]), 3)
     m.y_mm = round(m.y_mm + float(delta[1]), 3)
     return m
+
+
+def zip_attach(models: Path, members: list[Member], i: int, params: Any) -> Member:
+    """Member i, just added to a zip set, put against a free open side of the others wherever
+    it was placed (owner, 4 Dec 2026: "het vastklikken is makkelijker, je kunt ze dan altijd
+    verschuiven"): the newest member's free open sides first, one that takes a double zipper
+    with one of i's own; else the newest free side, turned anyway. Three S46 added in a row
+    make the arc. A side is free when no other member's open side touches it."""
+    from coverengine import connect
+
+    if not 0 <= i < len(members):
+        raise CoverError(f"no member {i + 1}")
+    cache: dict[str, Any] = {}
+    placed = placed_openings(models, members, cache)
+    mine = [p for p in placed if p.member == i]
+    if not mine:
+        raise CoverError(f"{members[i].model_id} has no open sides (features.connect_sides)")
+    tol = float(params["connect.touch_mm"])
+
+    def touching(q: PlacedSide, r: PlacedSide) -> bool:
+        return bool(np.linalg.norm(q.a - r.b) <= tol and np.linalg.norm(q.b - r.a) <= tol)
+
+    others = [q for q in placed if q.member != i]
+    free = [
+        q
+        for q in others
+        if not any(r.member not in (q.member, i) and touching(q, r) for r in others)
+    ]
+    if not free:
+        raise CoverError("no free open side to put it against")
+    free.sort(key=lambda q: -q.member)  # the newest first, each member's sides in their order
+    for q in free:
+        fits = [
+            p for p in mine if connect.matches(q.opening, p.opening, params, q.mirror, p.mirror)[0]
+        ]
+        if fits:
+            return _put(models, members, i, fits[0], q, cache)
+    return _put(models, members, i, mine[0], free[0], cache)
 
 
 def zip_connections(models: Path, members: list[Member], params: Any) -> dict[str, Any]:
