@@ -28,6 +28,7 @@ from typing import Any
 import numpy as np
 import shapely
 from numpy.typing import NDArray
+from shapely.ops import polylabel
 
 from coverengine.errors import CoverError
 from coverengine.params import EffectiveParams
@@ -319,3 +320,177 @@ def angle_of(p: Any) -> float:
     """The direction of a plan line (two points), degrees."""
     a, b = np.asarray(p[0], dtype=np.float64), np.asarray(p[1], dtype=np.float64)
     return math.degrees(math.atan2(float(b[1] - a[1]), float(b[0] - a[0])))
+
+
+# ---- the cover page's picture: the walls laid open round the top --------------------------
+
+SIMPLIFY = 0.004  # param-ok: layout, the picture's outlines kept to this share of its size
+TANGENT = 0.05  # param-ok: layout, a hem's direction taken over this share of its length
+PROBE = 50.0  # param-ok: a point this far beside a wall tells out from in (as vent_walls)
+
+
+def _boundary_loop(faces: NDArray[np.int64]) -> list[int]:
+    """A piece's outer boundary as vertex indices in order: the longest loop of the edges that
+    belong to one of its triangles only."""
+    e = np.sort(faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
+    uniq, count = np.unique(e, axis=0, return_counts=True)
+    nbr: dict[int, list[int]] = {}
+    for a, b in uniq[count == 1].tolist():
+        nbr.setdefault(a, []).append(b)
+        nbr.setdefault(b, []).append(a)
+    seen: set[int] = set()
+    best: list[int] = []
+    for start in sorted(nbr):
+        if start in seen:
+            continue
+        loop, prev, cur = [start], -1, start
+        seen.add(start)
+        while True:
+            nxt = next((n for n in nbr[cur] if n != prev and n not in seen), None)
+            if nxt is None:
+                break
+            loop.append(nxt)
+            seen.add(nxt)
+            prev, cur = cur, nxt
+        if len(loop) > len(best):
+            best = loop
+    return best
+
+
+def _longest_run(mask: NDArray[np.bool_]) -> tuple[int, int]:
+    """The longest cyclic run of True in `mask`: (start, length)."""
+    n = len(mask)
+    if mask.all():
+        return 0, n
+    shift = int(np.flatnonzero(~mask)[0])
+    m = np.roll(mask, -shift)
+    best, start, run_at = (0, 0), 0, -1
+    for i, on in enumerate(m.tolist() + [False]):
+        if on and run_at < 0:
+            run_at = i
+        elif not on and run_at >= 0:
+            if i - run_at > best[1]:
+                best = (run_at, i - run_at)
+            run_at = -1
+    start, length = best
+    return (start + shift) % n, length
+
+
+def laid_open(v: Array, f: NDArray[np.int64], labels: NDArray[np.int64], names: list[str],
+              walls: set[str], near: float) -> dict[str, dict[str, Any]]:  # fmt: skip
+    """The cover seen from above with its walls laid open round it, as a box opened flat: a
+    piece that is not a wall (a top) as seen from above; a wall turned down outward about its
+    hem, so it lies on the ground beside its own hem line at its true size. Per piece in plan
+    (mm, the model's frame): `outline` (closed), and for a wall its `hem` and its `zip` (the
+    rest of its outline: both verticals and the top, where the zipper goes when it opens), and
+    `label`, a point well inside it for its name."""
+    loops: dict[str, Array] = {}
+    for i, name in enumerate(names):
+        mine = f[labels == i]
+        if len(mine):
+            loop = _boundary_loop(mine)
+            if len(loop) >= 3:
+                loops[name] = np.asarray(loop, dtype=np.int64)
+    tops = [shapely.Polygon(v[lp, :2]).buffer(0) for n, lp in loops.items() if n not in walls]
+    footprint = shapely.union_all([t for t in tops if not t.is_empty]) if tops else None
+    centre = v[:, :2].mean(axis=0)
+    out: dict[str, dict[str, Any]] = {}
+    for name, ring in loops.items():
+        p = v[ring]
+        if name not in walls:
+            out[name] = {"outline": p[:, :2], "hem": None, "zip": None}
+            continue
+        z0 = float(p[:, 2].min())
+        start, length = _longest_run(p[:, 2] <= z0 + near)
+        loop_n = len(ring)
+        order = [(start + j) % loop_n for j in range(loop_n)]
+        p = p[order]
+        hem = p[:length, :2]
+        if length < 2 or shapely.LineString(hem).length <= 0:
+            out[name] = {"outline": p[:, :2], "hem": None, "zip": None}
+            continue
+        line = shapely.LineString(hem)
+        half = line.length / 2
+        mid = np.asarray(line.interpolate(half).coords[0])
+        a = np.asarray(line.interpolate(half * (1 - 2 * TANGENT)).coords[0])
+        b = np.asarray(line.interpolate(half * (1 + 2 * TANGENT)).coords[0])
+        t = (b - a) / (float(np.linalg.norm(b - a)) or 1.0)
+        right = np.array([t[1], -t[0]])
+        if footprint is not None and not footprint.is_empty:
+            inward = footprint.contains(shapely.Point(*(mid + right * PROBE)))
+        else:
+            inward = float(right @ (mid - centre)) < 0
+        if inward:  # the hem runs with the outside on its right
+            p = np.vstack([p[length - 1 :: -1], p[: length - 1 : -1]])
+            hem = p[:length, :2]
+            line = shapely.LineString(hem)
+        # each point turned down about its nearest point on the hem
+        s = shapely.line_locate_point(line, shapely.points(p[:, :2]))
+        w = TANGENT * line.length
+        q = shapely.get_coordinates(shapely.line_interpolate_point(line, s))
+        qa = shapely.get_coordinates(shapely.line_interpolate_point(line, np.maximum(s - w, 0)))
+        qb = shapely.get_coordinates(
+            shapely.line_interpolate_point(line, np.minimum(s + w, line.length))
+        )
+        d = qb - qa
+        d /= np.maximum(np.linalg.norm(d, axis=1), 1e-9)[:, None]  # param-ok: no zero division
+        normal = np.column_stack([d[:, 1], -d[:, 0]])
+        reach = np.hypot(np.linalg.norm(p[:, :2] - q, axis=1), p[:, 2] - z0)
+        flat = q + normal * reach[:, None]
+        out[name] = {"outline": flat, "hem": flat[:length],
+                     "zip": np.vstack([flat[length - 1 :], flat[:1]])}  # fmt: skip
+    if not out:
+        return {}
+    every = np.vstack([o["outline"] for o in out.values()])
+    tol = SIMPLIFY * float(np.ptp(every, axis=0).max())
+
+    def thin(pts: Array | None, closed: bool = False) -> list[list[float]] | None:
+        if pts is None:
+            return None
+        g = shapely.LinearRing(pts) if closed else shapely.LineString(pts)
+        c = shapely.get_coordinates(g.simplify(tol))
+        if closed:
+            c = c[:-1]
+        return [[round(float(x), 1), round(float(y), 1)] for x, y in c]
+
+    result: dict[str, dict[str, Any]] = {}
+    for name, o in out.items():
+        poly = shapely.Polygon(o["outline"]).buffer(0)
+        if poly.geom_type == "MultiPolygon":
+            poly = max(poly.geoms, key=lambda g: g.area)
+        try:
+            at = polylabel(poly, tol) if not poly.is_empty else None
+        except Exception:  # noqa: BLE001 - a degenerate piece: its representative point
+            at = None
+        if at is None or at.is_empty:
+            at = (
+                poly.representative_point() if not poly.is_empty else shapely.Point(o["outline"][0])
+            )
+        result[name] = {"outline": thin(o["outline"], closed=True), "hem": thin(o["hem"]),
+                        "zip": thin(o["zip"]),
+                        "label": [round(float(at.x), 1), round(float(at.y), 1)]}  # fmt: skip
+    return result
+
+
+def picture(model_dir: Any, panels: list[dict[str, Any]],
+            params: EffectiveParams) -> dict[str, dict[str, Any]]:  # fmt: skip
+    """`laid_open` for a model folder, from its 3D pieces (`panels.npz`, labelled in the order
+    of panels.json); {} without them. A wall is a piece with one hem edge (pattern.json)."""
+    import json
+    from pathlib import Path
+
+    d = Path(model_dir)
+    npz, pj = d / "panels.npz", d / "panels.json"
+    if not npz.is_file():
+        return {}
+    try:
+        names = [p["name"] for p in json.loads(pj.read_text(encoding="utf-8"))["panels"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        names = [p["name"] for p in panels]
+    walls = {p["name"] for p in panels
+             if sum(1 for e in p.get("edges") or [] if e.get("kind") == "hem") == 1}  # fmt: skip
+    with np.load(npz) as data:
+        v = np.asarray(data["vertices"], dtype=np.float64)
+        f = np.asarray(data["faces"], dtype=np.int64)
+        labels = np.asarray(data["labels"], dtype=np.int64)
+    return laid_open(v, f, labels, names, walls, _p(params, "features.vent_above_hem_mm"))
