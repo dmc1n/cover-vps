@@ -694,10 +694,12 @@ arrange:                         # furniture placed together, one cover over the
   connection_max_mm: 5000        # to confirm: ... and at most this long
 
 connect:                         # zip sets (owner, 3 Dec 2026, ADR-169): covers zipped together by a double zipper
-  zipper: YKK waterproof         # the zipper on an open side: its name in the parts list and on the pen marks
+  zipper: YKK 03CF waterproof    # the zipper on an open side: its name in the parts list and on the pen marks
+                                 # (owner, 4 Dec 2026: YKK 03CF, separable, 30 mm tape over both halves, white or
+                                 # black; waterproof assumed until YKK's datasheet arrives)
   zipper_allowance_mm: 20        # to confirm: the seam allowance on a zipper edge, on the cover and on the panel
   zipper_eur_per_m: 8            # to confirm: one metre of zipper chain (both tapes) on an open side
-  slider_eur: 2.5                # to confirm: one slider; one per open side (it stays on the cover's half)
+  slider_eur: 0                  # owner (4 Dec 2026): the slider is included in the chain's price; one per open side
   double_zipper_eur_per_m: 16.5  # to confirm: one metre of double zipper, the connector between two open sides:
                                  # one narrow tape with a chain on each edge, no fabric between (owner, 3 Dec
                                  # 2026: "we willen geen stilstaand water in de koppelstukken")
