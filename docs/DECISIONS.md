@@ -6440,3 +6440,7 @@ double zipper = € 1,995.85 B2C. The vent on each end wall stays on the removab
   together in the shop; zip sets on the Desk card's plan; connecting different models beyond the
   profile match and the group; S46 rebuilt to Wahab's pattern (its open sides then follow that
   pattern).
+- A saved arrangement's kind stays fixed (its cover, its Desk approval), but the toggle is no
+  longer locked on it (owner, 4 Dec 2026: two S46 saved as one cover could not become a zip set):
+  the other kind starts a new, unsaved arrangement with the same members, the saved one untouched;
+  its own kind again reopens it. Browser check: `apps/web/e2e/zip_sets.py` step 5.

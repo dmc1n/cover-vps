@@ -8,6 +8,9 @@
    **Save zip set** shows **Parts and price** (the double zipper, the set's price per list).
    Old "Add zipper" is gone.
 4. The same at 820 px.
+5. A saved one-cover arrangement of the cover twice, reopened: **Zip set** starts a NEW zip set
+   (" (zip set)" in its name, a note that the saved one stays); saving it makes a new id and the
+   one-cover arrangement is still there, kind "cover".
 
 Run against a running studio with a scratch data copy (never the live data) holding a cover
 with open sides (scripts/zip_sets_stage.py writes one into OUT/models) and the users vera
@@ -48,12 +51,19 @@ async def shot(page: Page, name: str, full: bool = False) -> None:
     print("shot", name)
 
 
-async def drop(page: Page, index: int, dx: float, dy: float) -> None:
-    """Drag member `index` in the plan by (dx, dy) screen pixels and let go."""
+async def drop(page: Page, index: int, dx_mm: float, dy_mm: float) -> None:
+    """Drag member `index` in the plan by (dx_mm, dy_mm) and let go. In mm, not pixels: the
+    plan's scale differs per width (60 px at 820 px overshot the snap's reach)."""
     g = page.locator(".arrange-member").nth(index)
     await g.scroll_into_view_if_needed()
     box = await g.bounding_box()
     assert box is not None
+    svg = g.locator("xpath=ancestor::*[local-name()='svg'][1]")
+    view = [float(v) for v in (await svg.get_attribute("viewBox") or "").split()]
+    sb = await svg.bounding_box()
+    assert sb is not None and len(view) == 4
+    k = min(sb["width"] / view[2], sb["height"] / view[3])  # px per mm (xMidYMid meet)
+    dx, dy = dx_mm * k, dy_mm * k
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
     await page.mouse.move(x, y)
     await page.mouse.down()
@@ -111,7 +121,7 @@ async def main() -> None:
             await expect(page.get_by_role("button", name="Add zipper")).to_have_count(0)
             await expect(page.get_by_test_id("arr-open-side")).to_have_count(4, timeout=SLOW)
             # drag the second towards the first: it snaps onto the nearest open side
-            await drop(page, 1, -60, 0)
+            await drop(page, 1, -233, 0)
             conn = page.get_by_test_id("arr-connection")
             await expect(conn).to_have_count(1, timeout=SLOW)
             await expect(conn).to_contain_text(re.compile(r"Double zipper · 24[78]\.\d cm"))
@@ -123,6 +133,61 @@ async def main() -> None:
             await expect(price).to_contain_text("Double zipper", timeout=SLOW)
             await expect(price).to_contain_text("Consumers")
             await shot(page, f"zip-set-saved-{width}", full=True)
+
+        # 5. a saved one-cover arrangement of the same members becomes a NEW zip set; the saved
+        # one stays a one-cover arrangement (owner, 4 Dec 2026: two S46 could not be switched)
+        _, page = await as_user("vera")
+        r = await page.request.post(
+            f"{URL}/api/arrangements",
+            data={
+                "name": "Two S46 one cover",
+                "kind": "cover",
+                "members": [
+                    {"model_id": MODEL, "x_mm": 0, "y_mm": 0},
+                    {"model_id": MODEL, "x_mm": 1470, "y_mm": 0},  # as "Add" puts it
+                ],
+            },
+        )
+        assert r.ok, (r.status, await r.text())
+        cover_id = (await r.json())["model_id"]  # its cover's build runs in the background
+        print("saved one-cover arrangement", cover_id)
+        await page.goto(f"{URL}/#/arrangements/{cover_id}")
+        name_box = page.get_by_placeholder("Name, e.g. Portofino corner left")
+        await expect(name_box).to_have_value("Two S46 one cover", timeout=SLOW)
+        await expect(page.get_by_role("button", name="One cover", exact=True)).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        zip_button = page.get_by_test_id("arr-kind-zip")
+        await expect(zip_button).to_be_enabled(timeout=SLOW)
+        await zip_button.click()
+        await expect(zip_button).to_have_attribute("aria-pressed", "true")
+        await expect(name_box).to_have_value("Two S46 one cover (zip set)")
+        await expect(
+            page.get_by_text("A new zip set from these members: “Two S46 one cover” stays as it is")
+        ).to_be_visible()
+        # changing her mind: One cover reopens the saved arrangement as it is, Zip set again
+        await page.get_by_role("button", name="One cover", exact=True).click()
+        await expect(name_box).to_have_value("Two S46 one cover", timeout=SLOW)
+        await expect(page.get_by_text("stays as it is")).to_have_count(0)
+        await zip_button.click()
+        await expect(name_box).to_have_value("Two S46 one cover (zip set)")
+        await expect(page.get_by_test_id("arr-open-side")).to_have_count(4, timeout=SLOW)
+        await drop(page, 1, -233, 0)
+        await expect(page.get_by_test_id("arr-connection")).to_have_count(1, timeout=SLOW)
+        await shot(page, "zip-set-from-saved")
+        await page.get_by_role("button", name="Save zip set").click()
+        await expect(page.get_by_test_id("arr-zip-price")).to_contain_text(
+            "Double zipper", timeout=SLOW
+        )
+        listed = await (await page.request.get(f"{URL}/api/arrangements")).json()
+        by_id = {a["id"]: a for a in listed}
+        made = [a for a in listed if a["name"] == "Two S46 one cover (zip set)"]
+        assert len(made) == 1, made
+        assert made[0]["id"] != cover_id and made[0]["kind"] == "zip", made
+        assert by_id[cover_id]["kind"] == "cover", by_id.get(cover_id)
+        print("new zip set", made[0]["id"], "beside", cover_id)
+        await expect(page.get_by_text("stays as it is")).to_have_count(0)
+        await shot(page, "zip-set-from-saved-saved", full=True)
 
         assert not errors, errors
         print("ok")

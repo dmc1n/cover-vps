@@ -76,7 +76,9 @@ metre, one slider per open side and the minutes to sew it in.
 
 1. **Covers → Arrangements**, a name, add the covers (as for one cover).
 2. Choose **Zip set** next to **One cover**. It can be chosen only when every piece has open
-   sides; once saved, a set keeps its kind.
+   sides. A saved arrangement keeps its kind: choosing the other kind on it starts a **new**
+   arrangement with the same pieces (the name gets "(zip set)"), and the saved one stays as it
+   is. Clicking its kind again goes back to the saved one.
 3. **Drag** a piece near another one and let go: it **snaps** open side to open side, on the
    covers' real hem lines (not their boxes), turned so the two lines lie on each other with no
    gap. S46 into S46 continues the arc. It snaps when an open side's middle is within

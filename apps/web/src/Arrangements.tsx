@@ -56,7 +56,14 @@ interface ZipView {
 /** A zip set's price (GET /api/prices/set/<id>). */
 interface SetPrice {
   members: { model: string; shown: Record<string, number> }[];
-  lines: { code: string; name: string; qty: number; unit: string; eur: number; note: string }[];
+  lines: {
+    code: string;
+    name: string;
+    qty: number;
+    unit: string;
+    eur: number;
+    note: string;
+  }[];
   connectors_cost_eur: number;
   cost_eur: number;
   missing: string[];
@@ -344,6 +351,12 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
   const [sel, setSel] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [msg, setMsg] = useState("");
+  const [note, setNote] = useState(""); // what a click did, not an error
+  // the saved arrangement a switch of kind started from: switching back reopens it
+  const [from, setFrom] = useState<{
+    id: string;
+    kind: "cover" | "zip";
+  } | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [built, setBuilt] = useState<string | null>(null);
   const [snapTo, setSnapTo] = useState<number>(0);
@@ -594,6 +607,8 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
       });
       setEditing(r.model_id);
       setBuilt(r.model_id);
+      setNote("");
+      setFrom(null);
       if (kind === "zip") {
         reload();
         call<SetPrice>(`/api/prices/set/${r.model_id}`)
@@ -636,11 +651,43 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
       })),
     );
     setName(doc.name);
+    setNote("");
+    setFrom(null);
     setEditing(id);
     setBuilt(id);
     setSel(null);
     setJob(null);
     refreshDesk(id);
+  };
+  /** The other kind for a saved arrangement: its kind is fixed when it is made (its cover, its
+   * Desk approval), so the same members become a new, unsaved arrangement of that kind and
+   * the saved one stays as it is (owner, 4 Dec 2026: two S46 in a saved arrangement). */
+  const chooseKind = (k: "cover" | "zip") => {
+    if (k === kind) return;
+    if (!editing && from?.kind === k) {
+      void open(from.id).catch(() => undefined); // back to the saved one, as it is
+      return;
+    }
+    setKind(k);
+    if (!editing) return;
+    setFrom({ id: editing, kind });
+    const was = name || "Arrangement";
+    setName(
+      k === "zip" ? `${was} (zip set)` : was.replace(/ \(zip set\)$/, ""),
+    );
+    setEditing(null);
+    setBuilt(null);
+    setBuiltFootprint(null);
+    setJob(null);
+    setDesk(null);
+    setHasCover(false);
+    setConnections([]);
+    setSetPrice(null);
+    setNote(
+      k === "zip"
+        ? `A new zip set from these members: “${was}” stays as it is. Drag a cover against another to zip them, then save.`
+        : `A new one-cover arrangement from these members: “${was}” stays as it is.`,
+    );
   };
   // #/arrangements/<id>: open that arrangement (the Desk card's "Edit arrangement")
   useEffect(() => {
@@ -694,22 +741,29 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
           <button
             className={kind === "cover" ? "on" : ""}
             aria-pressed={kind === "cover"}
-            disabled={!!editing}
-            onClick={() => setKind("cover")}
+            disabled={running}
+            title={
+              editing && kind === "zip"
+                ? "A new one-cover arrangement from these members (this zip set stays)"
+                : "One cover over every member"
+            }
+            onClick={() => chooseKind("cover")}
           >
             One cover
           </button>
           <button
             className={kind === "zip" ? "on" : ""}
             aria-pressed={kind === "zip"}
-            disabled={!!editing || (!zipOk && kind !== "zip")}
+            disabled={running || (!zipOk && kind !== "zip")}
             title={
-              zipOk || kind === "zip"
-                ? "Each cover kept, zipped together"
-                : "Every member needs open sides (its cover page, Adjust)"
+              !zipOk && kind !== "zip"
+                ? "Every member needs open sides (its cover page, Adjust)"
+                : editing && kind === "cover"
+                  ? "A new zip set from these members (this arrangement stays)"
+                  : "Each cover kept, zipped together"
             }
             data-testid="arr-kind-zip"
-            onClick={() => setKind("zip")}
+            onClick={() => chooseKind("zip")}
           >
             Zip set
           </button>
@@ -753,7 +807,13 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
               <button
                 key={l.id}
                 className="link"
-                onClick={() => (window.location.hash = arrangementHref(l.id))}
+                onClick={() => {
+                  const href = arrangementHref(l.id);
+                  // the address may still name it after a switch of kind: open it anyway
+                  if (window.location.hash === href)
+                    void open(l.id).catch(() => undefined);
+                  else window.location.hash = href;
+                }}
               >
                 {l.name}{" "}
                 {l.kind === "zip" && (
@@ -1122,6 +1182,7 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
               onSend={sendToDesk}
             />
           )}
+          {note && <p className="muted">{note}</p>}
           {msg && <p className="error">{msg}</p>}
         </section>
       </div>
