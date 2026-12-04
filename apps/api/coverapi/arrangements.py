@@ -84,6 +84,7 @@ class FootprintsIn(BaseModel):
 class ZipIn(BaseModel):
     members: list[MemberIn] = Field(min_length=1, max_length=20)
     snap: int | None = None  # this member put open side to open side on the nearest
+    attach: int | None = None  # this member, just added, put against a free open side
 
 
 class SnapIn(BaseModel):
@@ -195,6 +196,9 @@ def install(app: FastAPI, store: Any, jobs: Any) -> None:
             if body.snap is not None:
                 moved = ar.zip_snap(Path(store.models), members, body.snap, p)
                 members[body.snap] = moved
+            elif body.attach is not None:
+                moved = ar.zip_attach(Path(store.models), members, body.attach, p)
+                members[body.attach] = moved
             made = ar.zip_connections(Path(store.models), members, p)
         except CoverError as exc:
             raise HTTPException(400, str(exc)) from None

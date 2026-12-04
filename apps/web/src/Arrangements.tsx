@@ -550,12 +550,30 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
 
   const add = (id: string) => {
     const right = pts.length ? box.x1 + 600 : 0;
-    setMembers((ms) => [
-      ...ms,
-      { model_id: id, x_mm: grid(right), y_mm: 0, rot_deg: 0, mirror: false },
-    ]);
-    setSel(members.length);
+    const added: Member = {
+      model_id: id,
+      x_mm: grid(right),
+      y_mm: 0,
+      rot_deg: 0,
+      mirror: false,
+    };
+    const next = [...members, added];
+    const i = members.length;
+    setMembers(next);
+    setSel(i);
     setSearch("");
+    // a zip set: the new cover clicks on against a free open side at once (owner, 4 Dec
+    // 2026); it can still be dragged elsewhere. Without one it stays beside the others.
+    if (kind === "zip" && i > 0)
+      call<ZipView & { member: Member | null }>("/api/arrangements/zip", {
+        members: next,
+        attach: i,
+      })
+        .then((r) => {
+          if (r.member) update(i, r.member);
+          setZipView(r);
+        })
+        .catch(() => undefined);
   };
   const snap = async () => {
     if (sel === null || sel === snapTo) return;
@@ -734,8 +752,9 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
           Place furniture from the catalogue together, then build one cover over
           the whole. Drag a piece to move it; select it to turn, mirror or snap
           it against another piece. A zip set keeps each cover: covers with open
-          sides snap open side to open side when dropped, and are zipped
-          together by a double zipper where they touch.
+          sides click on against a free open side when added, snap open side to
+          open side when dropped, and are zipped together by a double zipper
+          where they touch.
         </Info>
         <span className="seg" role="group" aria-label="Kind of arrangement">
           <button

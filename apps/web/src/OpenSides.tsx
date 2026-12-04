@@ -2,11 +2,14 @@
 // in up both verticals and over the top, so the cover can be zipped to another one by a double
 // zipper. Editors and admins choose them (features.connect_sides in cover.json); saving exports
 // the cover again, and a Desk-approved cover goes back to waiting as for any change of its cut.
+// The zip-set group is a dropdown (ZipGroup.tsx, as on the Desk card): the group alone is saved
+// without an export, and an approval stays.
 // The picture: the cover from above with its walls laid open round it, as a box opened flat
 // (`connect.picture`); a wall that can open is clicked (or Enter/Space) to choose it.
 import { useEffect, useState, type KeyboardEvent } from "react";
 import type { Job } from "./api";
 import { Heading } from "./icons";
+import { useZipGroups, ZipGroupSelect } from "./ZipGroup";
 
 type Pt = [number, number];
 interface Plan {
@@ -51,6 +54,8 @@ export function OpenSides({
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState("");
+  const [saved, setSaved] = useState(0);
+  const groups = useZipGroups(saved);
 
   useEffect(() => {
     fetch(`/api/models/${id}/open-sides`)
@@ -71,7 +76,8 @@ export function OpenSides({
   // the choice, not its order: a wall clicked off and on again is no change
   const same = (a: string[], b: string[]) =>
     [...a].sort().join(",") === [...b].sort().join(",");
-  const changed = !same(chosen, doc.sides) || group !== doc.group;
+  const sidesChanged = !same(chosen, doc.sides);
+  const changed = sidesChanged || group !== doc.group;
   const save = async () => {
     setBusy(true);
     setMsg("");
@@ -84,6 +90,8 @@ export function OpenSides({
       const out = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(out.detail ?? `${r.status}`);
       setDoc({ ...doc, sides: out.sides, group: out.group });
+      setGroup(out.group);
+      setSaved((n) => n + 1);
       if (out.job) onJob(out.job as Job);
     } catch (e) {
       setMsg(String((e as Error).message ?? e));
@@ -116,8 +124,10 @@ export function OpenSides({
             A side wall that opens is a removable panel, zipped in up both sides
             and over the top ({doc.zipper}); the hem runs on. Covers with open
             sides zip together in a zip set (Arrangements) by a double zipper.
-            Saving exports the cover again; an approved cover goes back to the
-            Desk. The picture shows the cover from above with its walls laid
+            Saving new sides exports the cover again; an approved cover goes
+            back to the Desk. The group (only covers of one group are zipped
+            together) is saved alone without an export, here or on the Desk
+            card. The picture shows the cover from above with its walls laid
             open round it: click a wall to let it open (it turns blue, the
             dashed line is its zipper); a grey piece cannot open, click it to
             read why.
@@ -179,22 +189,25 @@ export function OpenSides({
       <div className="row">
         <label>
           Group{" "}
-          <input
+          <ZipGroupSelect
             value={group}
+            groups={groups}
             disabled={!doc.can_edit || busy}
-            placeholder="e.g. aspen"
-            aria-label="Zip set group"
-            onChange={(e) => setGroup(e.target.value)}
+            onChange={setGroup}
           />
         </label>
         {doc.can_edit && (
           <button
             className="primary"
             disabled={!changed || busy}
-            aria-label="Save the open sides and export the cover again"
+            aria-label={
+              sidesChanged
+                ? "Save the open sides and export the cover again"
+                : "Save the open sides' group (no export: an approval stays)"
+            }
             onClick={() => void save()}
           >
-            {busy ? "Saving…" : "Save & export"}
+            {busy ? "Saving…" : sidesChanged ? "Save & export" : "Save"}
           </button>
         )}
       </div>

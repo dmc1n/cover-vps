@@ -168,3 +168,54 @@ def test_an_arrangement_without_a_kind_is_one_cover_as_before() -> None:
     old = {"members": [{"model_id": "a", "x_mm": 0, "y_mm": 0, "rot_deg": 0, "mirror": False}],
            "gap_mm": 0, "footprint": "follow"}  # fmt: skip
     assert "kind" not in ar.placement(old) and "connections" not in ar.placement(old)
+
+
+def test_a_member_added_far_away_is_put_against_a_free_open_side(models: Path) -> None:
+    """Owner, 4 Dec 2026: adding a cover to a zip set clicks it on, no dragging; three in a
+    row make a chain, each new one on the newest member's free side."""
+    a = ar.Member("box-z")
+    b = ar.zip_attach(models, [a, ar.Member("box-z", 9000, 4000)], 1, P)
+    made = ar.zip_connections(models, [a, b], P)
+    assert len(made["connections"]) == 1 and "connector" in made["connections"][0]
+    c = ar.zip_attach(models, [a, b, ar.Member("box-z", -9000, 0)], 2, P)
+    made = ar.zip_connections(models, [a, b, c], P)
+    assert len(made["connections"]) == 2
+    pairs = {(x["a"]["member"], x["b"]["member"]) for x in made["connections"]}
+    assert all(1 in p for p in pairs)  # the newest (b) took the third: a chain a-b-c
+    with pytest.raises(CoverError, match="no open sides"):
+        ar.zip_attach(models, [a, ar.Member("plain", 3000, 0)], 1, P)
+
+
+def test_an_added_member_goes_to_a_side_that_takes_a_double_zipper(models: Path) -> None:
+    a = ar.Member("slope-z")
+    b = ar.zip_attach(models, [a, ar.Member("slope-z", 5000, 0)], 1, P)
+    [c] = ar.zip_connections(models, [a, b], P)["connections"]
+    assert "connector" in c, c.get("refused")
+
+
+def _group(models: Path, model_id: str, group: str) -> None:
+    (models / model_id / "cover.json").write_text(json.dumps(
+        {"format_version": 1, "parameters": {"features": {"connect_group": group}}}))  # fmt: skip
+
+
+def test_the_zip_set_group_is_read_live_from_cover_json(models: Path) -> None:
+    """ADR-169, Rens at the Desk (4 Dec 2026): the group lives in cover.json alone, so setting
+    it exports nothing; an old export's baked `group` is ignored."""
+    write_model(models, "box-y")
+    fin = json.loads((models / "box-y" / "finished.json").read_text())
+    for o in fin["openings"]:
+        o["group"] = "baked"  # an export from before: never read
+    (models / "box-y" / "finished.json").write_text(json.dumps(fin))
+    assert {o["group"] for o in ar.openings_of(models, "box-y")} == {""}
+    a = ar.Member("box-z")
+    b = ar.zip_snap(models, [a, ar.Member("box-y", W + 150, 0)], 1, P)
+    _group(models, "box-z", "aspen")
+    _group(models, "box-y", "teak")
+    [c] = ar.zip_connections(models, [a, b], P)["connections"]
+    assert "groups aspen and teak differ" in c["refused"]
+    _group(models, "box-y", "aspen")
+    [c] = ar.zip_connections(models, [a, b], P)["connections"]
+    assert "connector" in c
+    (models / "box-y" / "cover.json").unlink()  # no group: matches any
+    [c] = ar.zip_connections(models, [a, b], P)["connections"]
+    assert "connector" in c

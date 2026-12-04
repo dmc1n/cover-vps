@@ -78,6 +78,11 @@ P2, … as on the cutting file).
   line under the picture says why.
 - **List** under the picture folds open the same walls as tick boxes.
 
+The **Group** dropdown under the picture names the cover's family (none, a group another cover
+already has, or **New group…**): only covers of the same group, or one without, take one double
+zipper. The group alone saves without an export, also from the Desk card (Rens, 4 Dec 2026,
+[desk.md](desk.md#zip-set-group-on-the-card-adr-169)); an approval stays.
+
 Then **Save & export** (see [web-app.md](web-app.md)). A viewer sees the picture but cannot
 change it. The cutting file then has, on those walls and on the edges they are
 zipped to: `connect.zipper_allowance_mm` instead of the seam allowance, "ZIP" in pen along
@@ -92,7 +97,9 @@ metre, one slider per open side and the minutes to sew it in.
    sides. A saved arrangement keeps its kind: choosing the other kind on it starts a **new**
    arrangement with the same pieces (the name gets "(zip set)"), and the saved one stays as it
    is. Clicking its kind again goes back to the saved one.
-3. **Drag** a piece near another one and let go: it **snaps** open side to open side, on the
+3. **Add** a cover to a zip set and it **clicks on** at once against a free open side of the
+   last one (three S46 added in a row make the arc). To put it elsewhere, **drag** it near
+   another one and let go: it **snaps** open side to open side, on the
    covers' real hem lines (not their boxes), turned so the two lines lie on each other with no
    gap. S46 into S46 continues the arc. It snaps when an open side's middle is within
    `connect.snap_mm` (75 cm) of another's; a pair that fits one double zipper is preferred.

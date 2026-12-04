@@ -308,3 +308,27 @@ An arrangement (furniture placed together under one cover, see
 5. **Later veranderd?** Verandert iemand een goedgekeurde opstelling (andere plattegrond,
    meubel verschoven, ander meubel), dan staat hij weer op "Ready for approval" met
    "changed after approval" in de geschiedenis, en is de DXF weer op slot.
+
+## Zip set group on the card (ADR-169)
+
+A cover with open sides (removable side panels, `features.connect_sides`; see
+[arrangements.md](arrangements.md)) has a **Zip set** panel on its card's **Check** tab: its open
+sides (read-only, e.g. "skirt-left, skirt-front-2") and its **Group** as a dropdown: **— none —**,
+every group a cover already uses (with how many covers), and **New group…** to type a new name
+(made lower case, spaces become dashes: "Aspen Lounge" → aspen-lounge). Only covers of the same
+group, or one without a group, are zipped together in a zip set.
+
+- **Saved at once, nothing exported.** The group lives in cover.json alone and is read live when
+  covers are matched; cut.dxf, finished.json and the Desk approval stay as they were. The card's
+  **History** says "zip set group: aspen (was none)" and who set it.
+- **Who:** editors, admins and the approvers (Rens, Wout, Rick). Viewers and the workshop see the
+  group but cannot change it.
+
+### Groep van een ritsset kiezen (voor Rens)
+
+1. Open de kaart van een hoes met open zijden. Op **Check** staat het vak **Zip set**: welke
+   zijden open kunnen en de **Group**.
+2. Kies een groep uit de lijst, of **New group…** en typ een naam (bijvoorbeeld *aspen*), dan
+   **OK**. Het is meteen opgeslagen.
+3. De hoes wordt niet opnieuw gemaakt en een goedkeuring blijft staan: alleen de groep verandert.
+

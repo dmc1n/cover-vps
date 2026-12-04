@@ -3751,6 +3751,45 @@ fieldset.card legend {
   padding: 0;
   margin: 4px 0 8px;
 }
+/* The zip-set group (ADR-169, Rens 4 Dec 2026): a dropdown on the Desk card and the cover page */
+.d-zip-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 12px;
+  align-items: center;
+  margin: 0;
+  font-size: 13.5px;
+}
+.d-zip-facts dt {
+  color: var(--muted);
+}
+.d-zip-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.zip-group-select,
+.zip-group-new input {
+  font: inherit;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  max-width: 100%;
+}
+.zip-group-new {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.zip-group-new input {
+  width: 12em;
+}
+.zip-group-new button {
+  margin: 0;
+}
 /* Open sides (ADR-169): the cover from above, its walls laid open round it */
 .open-sides-pic {
   display: block;

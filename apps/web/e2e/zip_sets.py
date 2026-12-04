@@ -7,13 +7,16 @@
    chosen at 1440 and 820 px, light and dark.
 2. Vic (a viewer) sees the same picture: no wall is a button, a click changes nothing, every
    control disabled and no Save.
-3. Vera makes a zip set on Arrangements: the cover twice, **Zip set**; the second dropped near
-   the first snaps open side to open side; one green connection "Double zipper · 247.8 cm";
+3. Vera makes a zip set on Arrangements: the cover once, **Zip set**, the cover again: the
+   second clicks on against a free open side right after **Add**, no drag; one green connection
+   "Double zipper · 247.8 cm". A third added makes two connections (the arc). Dragged far away
+   (beyond `connect.snap_mm`) the newest has no connection; dragged back near it snaps again.
    **Save zip set** shows **Parts and price** (the double zipper, the set's price per list).
    Old "Add zipper" is gone.
-4. The same at 820 px.
+4. The same at 820 px (without the drag).
 5. A saved one-cover arrangement of the cover twice, reopened: **Zip set** starts a NEW zip set
-   (" (zip set)" in its name, a note that the saved one stays); saving it makes a new id and the
+   (" (zip set)" in its name, a note that the saved one stays); its members were placed apart,
+   so the second is dropped near the first to zip them; saving it makes a new id and the
    one-cover arrangement is still there, kind "cover".
 
 Run against a running studio with a scratch data copy (never the live data) holding a cover
@@ -55,9 +58,10 @@ async def shot(page: Page, name: str, full: bool = False) -> None:
     print("shot", name)
 
 
-async def drop(page: Page, index: int, dx_mm: float, dy_mm: float) -> None:
+async def drop(page: Page, index: int, dx_mm: float, dy_mm: float, steps: int = 5) -> None:
     """Drag member `index` in the plan by (dx_mm, dy_mm) and let go. In mm, not pixels: the
-    plan's scale differs per width (60 px at 820 px overshot the snap's reach)."""
+    plan's scale differs per width (60 px at 820 px overshot the snap's reach). A long drag
+    takes `steps=1`: the plan grows while a member moves, so later moves would count more mm."""
     g = page.locator(".arrange-member").nth(index)
     await g.scroll_into_view_if_needed()
     box = await g.bounding_box()
@@ -71,8 +75,9 @@ async def drop(page: Page, index: int, dx_mm: float, dy_mm: float) -> None:
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
     await page.mouse.move(x, y)
     await page.mouse.down()
-    await page.mouse.move(x + dx / 2, y + dy / 2, steps=5)
-    await page.mouse.move(x + dx, y + dy, steps=5)
+    if steps > 1:
+        await page.mouse.move(x + dx / 2, y + dy / 2, steps=steps)
+    await page.mouse.move(x + dx, y + dy, steps=steps)
     await page.mouse.up()
 
 
@@ -175,30 +180,56 @@ async def main() -> None:
             _, page = await as_user("vera", width)
             await page.goto(f"{URL}/#/covers/arrangements")
             await page.get_by_placeholder("Name, e.g. Portofino corner left").fill(
-                f"Two S46 {width}"
+                f"Three S46 {width}"
             )
-            for _ in range(2):
-                await page.get_by_placeholder("Add a model: search the catalogue…").fill(MODEL)
-                await page.get_by_role("button", name=MODEL).first.click()
-            await expect(page.locator(".arrange-member")).to_have_count(2, timeout=SLOW)
+            find = page.get_by_placeholder("Add a model: search the catalogue…")
+            await find.fill(MODEL)
+            await page.get_by_role("button", name=MODEL).first.click()
+            await expect(page.locator(".arrange-member")).to_have_count(1, timeout=SLOW)
             zip_button = page.get_by_test_id("arr-kind-zip")
             await expect(zip_button).to_be_enabled(timeout=SLOW)
             await zip_button.click()
             await expect(page.get_by_role("button", name="Add zipper")).to_have_count(0)
-            await expect(page.get_by_test_id("arr-open-side")).to_have_count(4, timeout=SLOW)
-            # drag the second towards the first: it snaps onto the nearest open side
-            await drop(page, 1, -233, 0)
+            await expect(page.get_by_test_id("arr-open-side")).to_have_count(2, timeout=SLOW)
+            # the second clicks on against the first's open side at once: no drag
+            await find.fill(MODEL)
+            await page.get_by_role("button", name=MODEL).first.click()
+            await expect(page.locator(".arrange-member")).to_have_count(2, timeout=SLOW)
             conn = page.get_by_test_id("arr-connection")
             await expect(conn).to_have_count(1, timeout=SLOW)
             await expect(conn).to_contain_text(re.compile(r"Double zipper · 24[78]\.\d cm"))
             await expect(page.locator(".arrange-conn.refused")).to_have_count(0)
             await expect(page.get_by_test_id("arr-open-side")).to_have_count(2)
             await shot(page, f"zip-set-{width}")
+            # a third clicks on to the newest's free side: two connections, the arc
+            await find.fill(MODEL)
+            await page.get_by_role("button", name=MODEL).first.click()
+            await expect(page.locator(".arrange-member")).to_have_count(3, timeout=SLOW)
+            await expect(conn).to_have_count(2, timeout=SLOW)
+            for k in range(2):
+                await expect(conn.nth(k)).to_contain_text(
+                    re.compile(r"Double zipper · 24[78]\.\d cm")
+                )
+            await expect(page.locator(".arrange-conn.refused")).to_have_count(0)
+            await expect(page.get_by_test_id("arr-open-side")).to_have_count(2)
+            await shot(page, f"zip-set-three-{width}")
+            if width == 1440:
+                # dragged far away (beyond connect.snap_mm) it lets go; dragged back it snaps
+                await drop(page, 2, 0, 2000, steps=1)
+                await expect(conn).to_have_count(1, timeout=SLOW)
+                await expect(page.get_by_test_id("arr-open-side")).to_have_count(4)
+                await shot(page, "zip-set-three-apart")
+                await drop(page, 2, 0, -2000, steps=1)
+                await expect(conn).to_have_count(2, timeout=SLOW)
+                await expect(page.get_by_test_id("arr-open-side")).to_have_count(2)
+                await expect(page.locator(".arrange-conn.refused")).to_have_count(0)
+            await shot(page, f"zip-set-arc-{width}")
             await page.get_by_role("button", name="Save zip set").click()
             price = page.get_by_test_id("arr-zip-price")
             await expect(price).to_contain_text("Double zipper", timeout=SLOW)
             await expect(price).to_contain_text("Consumers")
             await shot(page, f"zip-set-saved-{width}", full=True)
+            await page.context.close()
 
         # 5. a saved one-cover arrangement of the same members becomes a NEW zip set; the saved
         # one stays a one-cover arrangement (owner, 4 Dec 2026: two S46 could not be switched)
@@ -241,6 +272,7 @@ async def main() -> None:
         await zip_button.click()
         await expect(name_box).to_have_value(f"Two S46 one cover {tag} (zip set)")
         await expect(page.get_by_test_id("arr-open-side")).to_have_count(4, timeout=SLOW)
+        # placed apart when saved as one cover: switching kind does not move them, a drop does
         await drop(page, 1, -233, 0)
         await expect(page.get_by_test_id("arr-connection")).to_have_count(1, timeout=SLOW)
         await shot(page, "zip-set-from-saved")

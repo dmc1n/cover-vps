@@ -226,6 +226,14 @@ def test_a_zip_set_snaps_connects_and_is_kept_without_a_cover(app: Any, tmp_path
     assert vera.post("/api/arrangements", json={**bad, "kind": "tent"}).status_code == 400
 
 
+def test_a_cover_added_to_a_zip_set_clicks_on_wherever_it_was_put(app: Any) -> None:
+    vera = login(app, "vera")
+    members = [{"model_id": "box-z"}, {"model_id": "box-z", "x_mm": 8000, "y_mm": 3000}]
+    r = vera.post("/api/arrangements/zip", json={"members": members, "attach": 1})
+    assert r.status_code == 200, r.text
+    assert len(r.json()["connections"]) == 1 and r.json()["member"]["x_mm"] != 8000
+
+
 def test_a_zip_sets_price_is_its_members_plus_the_double_zippers(app: Any) -> None:
     vera, vic = login(app, "vera"), login(app, "vic")
     members = [{"model_id": "box-z"}, {"model_id": "box-z", "x_mm": W + 2 * C}]
@@ -248,3 +256,58 @@ def test_an_old_arrangement_reads_as_one_cover_with_its_drawn_connections(app: A
     old = vera.get("/api/arrangements/arr-old").json()
     assert old["kind"] == "cover"
     assert old["connections"][0]["type"] == "zipper"  # ADR-167's, kept and read
+
+
+def _files(d: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(d)): p.read_bytes() for p in sorted(d.rglob("*")) if p.is_file()}
+
+
+def test_the_zip_set_group_is_set_at_the_desk_without_an_export(app: Any, tmp_path: Path) -> None:
+    """Rens, 4 Dec 2026: the group as a dropdown on the Desk card. It writes cover.json alone:
+    cut.dxf, finished.json and the Desk approval stay; the Desk's history says who set it."""
+    rick, vera, vic, bench = (login(app, u) for u in ("rick", "vera", "vic", "bench"))
+    d = tmp_path / "data/models/box-z"
+    assert vera.put("/api/models/box-z/open-sides",
+                    json={"sides": ["skirt-left"], "run": False}).status_code == 200  # fmt: skip
+    (d / "cut.dxf").write_text("0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n")
+    r = rick.post("/api/desk/box-z", json={"action": "approve"})
+    assert r.status_code == 200, r.text
+    assert rick.get("/api/desk/box-z").json()["desk"]["status"] == "approved"
+    card = vera.get("/api/desk/box-z").json()
+    assert card["zip"] == {"sides": ["skirt-left"], "group": ""} and card["can_set_group"]
+    assert vic.get("/api/desk/box-z").json()["can_set_group"] is False
+    assert vera.get("/api/desk/plain").json()["zip"] is None  # no open sides: no box
+    assert vera.get("/api/zip-groups").json() == {"groups": [], "can_set": True}
+    before = _files(d)
+    url = "/api/models/box-z/zip-group"
+    assert vic.put(url, json={"group": "aspen"}).status_code == 403
+    assert bench.put(url, json={"group": "aspen"}).status_code == 403  # not on its allow-list
+    assert bench.get("/api/zip-groups").status_code == 403
+    assert vera.put(url, json={"group": "bad/name"}).status_code == 400
+    r = rick.put(url, json={"group": "Aspen Lounge"})  # an approver (an admin)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"model_id": "box-z", "group": "aspen-lounge", "was": ""}
+    after = _files(d)
+    changed = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
+    assert changed == {"cover.json", "desk.json"}  # no export, cut.dxf untouched
+    cover = json.loads(after["cover.json"])
+    assert cover["parameters"]["features"] == {"connect_sides": "skirt-left",
+                                               "connect_group": "aspen-lounge"}  # fmt: skip
+    assert cover["parameters"]["hull"] == {"top": "box"}
+    card = vera.get("/api/desk/box-z").json()
+    assert card["desk"]["status"] == "approved"  # the approval holds
+    assert card["zip"]["group"] == "aspen-lounge"
+    last = card["desk"]["history"][-1]
+    assert last["action"] == "zip set group" and last["by"] == "Rick"
+    assert last["text"] == "aspen-lounge (was none)"
+    groups = vic.get("/api/zip-groups").json()
+    assert groups == {"groups": [{"name": "aspen-lounge", "covers": 1}], "can_set": False}
+    # the cover page's box: the group alone exports nothing either; the sides do
+    r = vera.put("/api/models/box-z/open-sides",
+                 json={"sides": ["skirt-left"], "group": "teak", "run": True})  # fmt: skip
+    assert r.status_code == 200 and r.json()["job"] is None and r.json()["exported"] is False
+    assert r.json()["group"] == "teak"
+    assert vera.get("/api/desk/box-z").json()["desk"]["status"] == "approved"
+    assert vera.put(url, json={"group": ""}).json()["was"] == "teak"
+    feats = json.loads((d / "cover.json").read_text())["parameters"]["features"]
+    assert feats == {"connect_sides": "skirt-left"}
