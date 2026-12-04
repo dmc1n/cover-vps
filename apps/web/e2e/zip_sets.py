@@ -1,8 +1,12 @@
 """Browser check of zip sets (ADR-169), in Chromium.
 
-1. Vera (an editor) opens the cover's Adjust tab: **Open sides** lists its walls with their
-   zipper runs; she cannot tick a piece that is no wall (only walls are offered).
-2. Vic (a viewer) sees the same box with every control disabled and no Save.
+1. Vera (an editor) opens the cover's Adjust tab: **Open sides** shows the cover from above
+   with its walls laid open round it; skirt-left (staged open) is blue with its zipper; a click
+   on the grey top says why it cannot open; a click (Enter, Space) on the back wall opens it and
+   sews it in again; the folded List follows the picture. Screenshots of the box with skirt-left
+   chosen at 1440 and 820 px, light and dark.
+2. Vic (a viewer) sees the same picture: no wall is a button, a click changes nothing, every
+   control disabled and no Save.
 3. Vera makes a zip set on Arrangements: the cover twice, **Zip set**; the second dropped near
    the first snaps open side to open side; one green connection "Double zipper · 247.8 cm";
    **Save zip set** shows **Parts and price** (the double zipper, the set's price per list).
@@ -85,22 +89,84 @@ async def main() -> None:
             await login(page, user)
             return ctx, page
 
-        # 1. the cover's open sides
+        # 1. the cover's open sides: the picture, a wall clicked to open and to sew in again
         _, page = await as_user("vera")
         await page.goto(f"{URL}/#/model/{MODEL}/adjust")
         box = page.get_by_test_id("open-sides")
         await expect(box).to_be_visible(timeout=SLOW)
-        await expect(box).to_contain_text("skirt-left")
-        await expect(box).to_contain_text("zipper 248 cm")
+        pic = box.get_by_test_id("open-sides-pic")
+        await expect(pic).to_be_visible(timeout=SLOW)
+        left = box.get_by_test_id("open-side-skirt-left")
+        await expect(left).to_have_attribute("aria-pressed", "true")  # opens (the staged cover)
+        await expect(left).to_contain_text("zip 248 cm")
+        await expect(box.get_by_role("button", name=re.compile(r"skirt-"))).to_have_count(4)
+        save = box.get_by_role("button", name="Save the open sides")
+        await expect(save).to_be_disabled()
+        # a top cannot open: grey, no button; a click says why
+        top = box.locator(".os-fixed[data-piece='top-1']")
+        await expect(top).to_have_count(1)
+        await top.click()
+        await expect(box.get_by_test_id("open-sides-why")).to_contain_text("cannot open")
+        # a click on the back wall opens it, a second sews it in again
+        back = box.get_by_test_id("open-side-skirt-back")
+        await expect(back).to_have_attribute("aria-pressed", "false")
+        await back.click()
+        await expect(back).to_have_attribute("aria-pressed", "true")
+        await expect(back.locator(".os-zip")).to_have_count(1)  # the zipper's dashed line
+        await expect(save).to_be_enabled()
+        await back.click()
+        await expect(back).to_have_attribute("aria-pressed", "false")
+        await expect(save).to_be_disabled()
+        # the keyboard: Enter and Space
+        await back.focus()
+        await page.keyboard.press("Enter")
+        await expect(back).to_have_attribute("aria-pressed", "true")
+        await page.keyboard.press(" ")
+        await expect(back).to_have_attribute("aria-pressed", "false")
+        # the list below follows the picture
+        await left.click()
+        await expect(left).to_have_attribute("aria-pressed", "false")
+        await box.locator(".open-sides-more summary").click()
+        await expect(box.get_by_role("checkbox", name=re.compile("skirt-left"))).not_to_be_checked()
         await expect(box.get_by_role("checkbox")).to_have_count(4)  # the walls only
-        await expect(box.get_by_role("button", name="Save the open sides")).to_be_disabled()
+        await left.click()
+        await expect(box.get_by_role("checkbox", name=re.compile("skirt-left"))).to_be_checked()
+        await expect(save).to_be_disabled()
+        await box.locator(".open-sides-more summary").click()  # folded again
         await shot(page, "open-sides-editor")
+        # the box with skirt-left chosen: 1440 and 820, light and dark
+        for width in (1440, 820):
+            for scheme in ("light", "dark"):
+                ctx = await browser.new_context(
+                    viewport={"width": width, "height": 1000}, color_scheme=scheme
+                )
+                look = await ctx.new_page()
+                look.on("pageerror", lambda e: errors.append(str(e)))
+                await login(look, "vera")
+                await look.goto(f"{URL}/#/model/{MODEL}/adjust")
+                lbox = look.get_by_test_id("open-sides")
+                await expect(lbox.get_by_test_id("open-side-skirt-left")).to_have_attribute(
+                    "aria-pressed", "true", timeout=SLOW
+                )
+                await look.mouse.move(0, 0)  # no wall under the pointer
+                await lbox.screenshot(path=f"{SHOTS}/open-sides-{width}-{scheme}.png")
+                print("shot", f"open-sides-{width}-{scheme}")
+                await ctx.close()
 
-        # 2. a viewer
+        # 2. a viewer: the same picture, nothing to click
         _, vic = await as_user("vic")
         await vic.goto(f"{URL}/#/model/{MODEL}/adjust")
         vbox = vic.get_by_test_id("open-sides")
         await expect(vbox).to_be_visible(timeout=SLOW)
+        await expect(vbox.get_by_test_id("open-sides-pic")).to_be_visible(timeout=SLOW)
+        await expect(vbox.get_by_role("button", name=re.compile(r"skirt-"))).to_have_count(0)
+        vback = vbox.get_by_test_id("open-side-skirt-back")
+        await vback.click()
+        await expect(vback).not_to_have_class(re.compile(r"\bon\b"))
+        await expect(vbox.get_by_test_id("open-side-skirt-left")).to_have_class(
+            re.compile(r"\bon\b")
+        )
+        await vbox.locator(".open-sides-more summary").click()
         await expect(vbox.get_by_role("checkbox").first).to_be_disabled()
         await expect(vbox.get_by_role("button", name="Save the open sides")).to_have_count(0)
 
@@ -137,10 +203,11 @@ async def main() -> None:
         # 5. a saved one-cover arrangement of the same members becomes a NEW zip set; the saved
         # one stays a one-cover arrangement (owner, 4 Dec 2026: two S46 could not be switched)
         _, page = await as_user("vera")
+        tag = os.urandom(2).hex()  # a second run of this check on the same copy
         r = await page.request.post(
             f"{URL}/api/arrangements",
             data={
-                "name": "Two S46 one cover",
+                "name": f"Two S46 one cover {tag}",
                 "kind": "cover",
                 "members": [
                     {"model_id": MODEL, "x_mm": 0, "y_mm": 0},
@@ -153,7 +220,7 @@ async def main() -> None:
         print("saved one-cover arrangement", cover_id)
         await page.goto(f"{URL}/#/arrangements/{cover_id}")
         name_box = page.get_by_placeholder("Name, e.g. Portofino corner left")
-        await expect(name_box).to_have_value("Two S46 one cover", timeout=SLOW)
+        await expect(name_box).to_have_value(f"Two S46 one cover {tag}", timeout=SLOW)
         await expect(page.get_by_role("button", name="One cover", exact=True)).to_have_attribute(
             "aria-pressed", "true"
         )
@@ -161,16 +228,18 @@ async def main() -> None:
         await expect(zip_button).to_be_enabled(timeout=SLOW)
         await zip_button.click()
         await expect(zip_button).to_have_attribute("aria-pressed", "true")
-        await expect(name_box).to_have_value("Two S46 one cover (zip set)")
+        await expect(name_box).to_have_value(f"Two S46 one cover {tag} (zip set)")
         await expect(
-            page.get_by_text("A new zip set from these members: “Two S46 one cover” stays as it is")
+            page.get_by_text(
+                f"A new zip set from these members: “Two S46 one cover {tag}” stays as it is"
+            )
         ).to_be_visible()
         # changing her mind: One cover reopens the saved arrangement as it is, Zip set again
         await page.get_by_role("button", name="One cover", exact=True).click()
-        await expect(name_box).to_have_value("Two S46 one cover", timeout=SLOW)
+        await expect(name_box).to_have_value(f"Two S46 one cover {tag}", timeout=SLOW)
         await expect(page.get_by_text("stays as it is")).to_have_count(0)
         await zip_button.click()
-        await expect(name_box).to_have_value("Two S46 one cover (zip set)")
+        await expect(name_box).to_have_value(f"Two S46 one cover {tag} (zip set)")
         await expect(page.get_by_test_id("arr-open-side")).to_have_count(4, timeout=SLOW)
         await drop(page, 1, -233, 0)
         await expect(page.get_by_test_id("arr-connection")).to_have_count(1, timeout=SLOW)
@@ -181,7 +250,7 @@ async def main() -> None:
         )
         listed = await (await page.request.get(f"{URL}/api/arrangements")).json()
         by_id = {a["id"]: a for a in listed}
-        made = [a for a in listed if a["name"] == "Two S46 one cover (zip set)"]
+        made = [a for a in listed if a["name"] == f"Two S46 one cover {tag} (zip set)"]
         assert len(made) == 1, made
         assert made[0]["id"] != cover_id and made[0]["kind"] == "zip", made
         assert by_id[cover_id]["kind"] == "cover", by_id.get(cover_id)

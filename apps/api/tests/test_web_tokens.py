@@ -18,6 +18,8 @@ TEXT = [
     ("ok", "ok-soft"), ("ok", "surface"), ("wait", "wait-soft"), ("wait", "surface"),
     ("bad", "bad-soft"), ("bad", "surface"), ("warn", "warn-soft"), ("warn", "surface"),
     ("made", "made-soft"), ("made", "surface"), ("info", "info-soft"),
+    # Open sides' picture (ADR-169): labels on a wall, on a chosen one, on a piece that stays
+    ("ink", "os-wall"), ("ink", "os-wall-hover"), ("ink-2", "os-fixed"),
 ]  # fmt: skip
 # shapes: a field's border, the focus ring, white figures on a count, white glyphs on a tile
 SHAPE = [
@@ -27,6 +29,9 @@ SHAPE = [
     ("cv-cut", "stage"), ("cv-pen", "stage"), ("cv-other", "stage"), ("cv-pick", "stage"),
     ("cv-mark-add", "stage"), ("cv-mark-del", "stage"), ("cv-mark-size", "stage"),
     ("cv-mark-pen", "stage"),
+    # Open sides: a piece's outline on the card and on a wall; the zipper's dashes on a chosen wall
+    ("line-strong", "os-wall"), ("os-zip", "accent-soft"),
+    ("os-zip", "surface"), ("accent", "os-wall"),
 ]  # fmt: skip
 WHITE_ON = ["count", "count-mine"]
 TILES = ["tile-blue", "tile-orange", "tile-green", "tile-teal", "tile-indigo", "tile-purple",
