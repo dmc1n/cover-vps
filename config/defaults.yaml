@@ -253,6 +253,13 @@ features:                        # per-cover defaults, overridden per model
                                  # covers' narrow strip beside the side tables; on in presets/bbq)
   vent_hood_depth_mm: 80        # to confirm; the hood piece is this much deeper than the vent
   handles: 0
+  connect_sides: ""              # zip sets (owner, 3 Dec 2026, ADR-169): the side walls that open, piece names
+                                 # comma separated ("skirt-left,skirt-front-2" on S46). Each becomes a removable
+                                 # panel zipped in up both verticals and over the top (the hem runs on); its
+                                 # neighbours' mating edges carry the same zipper half on every open side, so
+                                 # any open side zips to any other with a double zipper. Empty: none (default)
+  connect_group: ""              # zip sets: only covers of the same group are offered together (e.g. aspen);
+                                 # empty: the cover's own id
 
 fabric:
   profile: coverlast             # testdata/fabrics/<profile>.json (the owner's fabric, 2026-10-02:
@@ -685,6 +692,23 @@ arrange:                         # furniture placed together, one cover over the
   connection_tolerance_mm: 30    # to confirm: a connection's end lies on its member's plan outline within this
   connection_min_mm: 50          # to confirm: a connection is at least this long (its ends in the plan)
   connection_max_mm: 5000        # to confirm: ... and at most this long
+
+connect:                         # zip sets (owner, 3 Dec 2026, ADR-169): covers zipped together by a double zipper
+  zipper: YKK 03CF waterproof    # the zipper on an open side: its name in the parts list and on the pen marks
+                                 # (owner, 4 Dec 2026: YKK 03CF, separable, 30 mm tape over both halves, white or
+                                 # black; waterproof assumed until YKK's datasheet arrives)
+  zipper_allowance_mm: 20        # to confirm: the seam allowance on a zipper edge, on the cover and on the panel
+  zipper_eur_per_m: 8            # to confirm: one metre of zipper chain (both tapes) on an open side
+  slider_eur: 0                  # owner (4 Dec 2026): the slider is included in the chain's price; one per open side
+  double_zipper_eur_per_m: 16.5  # to confirm: one metre of double zipper, the connector between two open sides:
+                                 # one narrow tape with a chain on each edge, no fabric between (owner, 3 Dec
+                                 # 2026: "we willen geen stilstaand water in de koppelstukken")
+  double_zipper_sliders: 2       # to confirm: sliders on one double zipper (one per chain)
+  minutes_per_m: 7.5             # to confirm: labour minutes per metre of zipper sewn in (open side or connector)
+  match_mm: 10                   # to confirm: two open sides fit one double zipper when their zipper runs and
+                                 # flat profiles agree within this
+  snap_mm: 750                   # a member dropped with an open side this close to another's snaps onto it
+  touch_mm: 15                   # two open sides whose hem lines lie this close (both ends) touch: connected
 
 suggest:                         # "start from a photo or a link" in the configurator (ADR-086)
   per_hour: 10                   # [server-only] suggestions per visitor per hour (the AI costs a little each)

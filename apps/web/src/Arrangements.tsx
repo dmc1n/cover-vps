@@ -4,8 +4,11 @@ import { Info, Icon, StatusChip } from "./icons";
 // or snap one member against another's side. "Build cover" makes the arrangement a model
 // (arr-<name>) and calculates its cover like any model. "Send to the Desk" puts it before Rens or
 // Wout for approval; a change after that sends it back for approval by itself (ADR-115).
-// Connections (ADR-167): "Add zipper", then a point on one member's outline and one on another's;
-// the server checks them (two members, ends on the outlines, length) and keeps them.
+// Connections (ADR-167) drawn by hand before ADR-169 are still shown and kept; none are drawn now.
+// Zip sets (ADR-169): each member keeps its own cover. Dropping a member snaps it open side to
+// open side on the real hem lines; a connection (a double zipper) is made wherever two open
+// sides touch. Saving keeps the set (no cover is built); its price is its members' plus the
+// double zippers.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, jobFinished, type Job, type ModelBrief } from "./api";
 import { arrangementHref, deskHref, isEditor, modelHref } from "./nav";
@@ -23,15 +26,53 @@ interface End {
   member: number;
   x_mm: number;
   y_mm: number;
+  piece?: string; // a zip set's: the open side (ADR-169)
 }
-/** A connection between two members (ADR-167): zipper for now. */
+/** A connection between two members (ADR-167); a zip set's double zipper (ADR-169). */
 interface Connection {
   id?: string;
   type: string;
   a: End;
   b: End;
   length_mm?: number;
+  joint_mm?: number;
+  connector?: { name: string; length_mm: number; sliders: number };
+  refused?: string;
 }
+/** A member's open side as placed: its hem line from a to b (ADR-169). */
+interface ZipSide {
+  member: number;
+  piece: string;
+  a: number[];
+  b: number[];
+  length_mm: number;
+  connected: boolean;
+}
+interface ZipView {
+  open_sides: ZipSide[];
+  connections: Connection[];
+  connectors: { name: string; length_mm: number; sliders: number }[];
+}
+/** A zip set's price (GET /api/prices/set/<id>). */
+interface SetPrice {
+  members: { model: string; shown: Record<string, number> }[];
+  lines: { code: string; name: string; qty: number; unit: string; eur: number; note: string }[];
+  connectors_cost_eur: number;
+  cost_eur: number;
+  missing: string[];
+  channels: Record<
+    string,
+    {
+      name: string;
+      show_vat: boolean;
+      members_shown_eur: number;
+      connectors_shown_eur: number;
+      shown_eur: number;
+    }
+  >;
+}
+const eur = (v: number) =>
+  `€ ${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const CONNECTION_NAMES: Record<string, string> = {
   zipper: "Zipper",
   "zipper-double": "Double zipper",
@@ -136,6 +177,7 @@ interface Listed {
   members: string[];
   stale: string[];
   built: boolean;
+  kind?: string;
   desk?: DeskInfo;
 }
 
@@ -315,10 +357,12 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
   // where the arrangement being edited stands at the Desk (ADR-115)
   const [desk, setDesk] = useState<DeskInfo | null>(null);
   const [hasCover, setHasCover] = useState(false);
-  // connections between members (ADR-167); `picking` is the first end while one is drawn
+  // connections drawn between members before ADR-169 (ADR-167): shown and kept, not drawn now
   const [connections, setConnections] = useState<Connection[]>([]);
-  const [connecting, setConnecting] = useState(false);
-  const [picking, setPicking] = useState<End | null>(null);
+  // one cover over everything, or a zip set (ADR-169): its open sides, connections, price
+  const [kind, setKind] = useState<"cover" | "zip">("cover");
+  const [zipView, setZipView] = useState<ZipView | null>(null);
+  const [setPrice, setSetPrice] = useState<SetPrice | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{
     i: number;
@@ -368,8 +412,36 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
 
   // the plans to choose from, asked again a moment after the pieces stop moving
   const placement = JSON.stringify([members, settings.gap_mm]);
+  // a zip set's open sides and connections as placed; also tells whether every member opens
+  const zipPlacement = JSON.stringify(members);
   useEffect(() => {
     if (!members.length) {
+      setZipView(null);
+      return;
+    }
+    const t = setTimeout(() => {
+      call<ZipView>("/api/arrangements/zip", { members })
+        .then(setZipView)
+        .catch(() => setZipView(null));
+    }, 400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zipPlacement]);
+  const zipOk =
+    members.length > 0 &&
+    !!zipView &&
+    members.every((_, k) => zipView.open_sides.some((s) => s.member === k));
+  useEffect(() => {
+    if (kind !== "zip" || !built || !editor) {
+      setSetPrice(null);
+      return;
+    }
+    call<SetPrice>(`/api/prices/set/${built}`)
+      .then(setSetPrice)
+      .catch(() => setSetPrice(null));
+  }, [kind, built, editor]);
+  useEffect(() => {
+    if (kind === "zip" || !members.length) {
       setPlans([]);
       setPlansFor("");
       return;
@@ -487,24 +559,48 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
       setMsg(String((e as Error).message ?? e));
     }
   };
+  /** A zip set's member dropped: put open side to open side on the nearest (ADR-169). */
+  const zipSnap = async (i: number) => {
+    try {
+      const r = await call<ZipView & { member: Member | null }>(
+        "/api/arrangements/zip",
+        { members, snap: i },
+      );
+      if (r.member) update(i, r.member);
+      setZipView(r);
+    } catch {
+      // no open side within reach: it stays where it was dropped
+    }
+  };
   const build = async (plan: string = footprint) => {
     setMsg("");
     try {
       const r = await call<{
         model_id: string;
-        job: Job;
+        job: Job | null;
         footprint: string;
         desk?: DeskInfo;
       }>("/api/arrangements", {
         name: name || "Arrangement",
+        kind,
         members,
         model_id: editing,
         gap_mm: settings.gap_mm,
         footprint: plan,
-        connections: connections.map(({ type, a, b }) => ({ type, a, b })),
+        connections:
+          kind === "zip"
+            ? undefined
+            : connections.map(({ type, a, b }) => ({ type, a, b })),
       });
       setEditing(r.model_id);
       setBuilt(r.model_id);
+      if (kind === "zip") {
+        reload();
+        call<SetPrice>(`/api/prices/set/${r.model_id}`)
+          .then(setSetPrice)
+          .catch(() => setSetPrice(null));
+        return;
+      }
       call<{ connections?: Connection[] }>(`/api/arrangements/${r.model_id}`)
         .then((d) => setConnections(d.connections ?? []))
         .catch(() => undefined);
@@ -521,11 +617,11 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
       name: string;
       members: Member[];
       footprint?: string;
+      kind?: string;
       connections?: Connection[];
     }>(`/api/arrangements/${id}`);
+    setKind(doc.kind === "zip" ? "zip" : "cover"); // one made before ADR-169: one cover
     setConnections(doc.connections ?? []); // none in one made before ADR-167
-    setConnecting(false);
-    setPicking(null);
     // arrangements made before ADR-095 have no choice stored: they were built smoothed, and
     // the default plan is offered for the next build
     setFootprint(doc.footprint ?? settings.footprint ?? "follow");
@@ -551,13 +647,13 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
     if (openId && openId !== editing) void open(openId).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openId]);
-  /** The connections as they are now: kept on the server when the arrangement exists (checked
-   * there), else with the next "Build cover". */
+  /** The drawn connections (ADR-167) as they are now: kept on the server when the
+   * arrangement exists (checked there), else with the next "Build cover". */
   const saveConnections = async (next: Connection[]) => {
     setMsg("");
     if (!editing) {
       setConnections(next);
-      return true;
+      return;
     }
     try {
       const r = await call<{ connections: Connection[]; desk: DeskInfo }>(
@@ -567,30 +663,12 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
       );
       setConnections(r.connections);
       setDesk(r.desk);
-      return true;
     } catch (e) {
       setMsg(String((e as Error).message ?? e));
-      return false;
     }
   };
-  const pick = async (i: number, e: React.PointerEvent) => {
-    const p = toPlan(e);
-    const end = { member: i, x_mm: Math.round(p.x), y_mm: Math.round(p.y) };
-    if (!picking) {
-      setPicking(end);
-      return;
-    }
-    if (picking.member === i) {
-      setMsg("Choose the second point on another member.");
-      return;
-    }
-    const ok = await saveConnections([
-      ...connections,
-      { type: "zipper", a: picking, b: end },
-    ]);
-    setPicking(null);
-    if (ok) setConnecting(false);
-  };
+  const shown: Connection[] =
+    kind === "zip" ? (zipView?.connections ?? []) : connections;
   const found =
     search.length < 2
       ? []
@@ -608,8 +686,34 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
         <Info label="About arrangements">
           Place furniture from the catalogue together, then build one cover over
           the whole. Drag a piece to move it; select it to turn, mirror or snap
-          it against another piece.
+          it against another piece. A zip set keeps each cover: covers with open
+          sides snap open side to open side when dropped, and are zipped
+          together by a double zipper where they touch.
         </Info>
+        <span className="seg" role="group" aria-label="Kind of arrangement">
+          <button
+            className={kind === "cover" ? "on" : ""}
+            aria-pressed={kind === "cover"}
+            disabled={!!editing}
+            onClick={() => setKind("cover")}
+          >
+            One cover
+          </button>
+          <button
+            className={kind === "zip" ? "on" : ""}
+            aria-pressed={kind === "zip"}
+            disabled={!!editing || (!zipOk && kind !== "zip")}
+            title={
+              zipOk || kind === "zip"
+                ? "Each cover kept, zipped together"
+                : "Every member needs open sides (its cover page, Adjust)"
+            }
+            data-testid="arr-kind-zip"
+            onClick={() => setKind("zip")}
+          >
+            Zip set
+          </button>
+        </span>
         <div className="arrange-head">
           <input
             placeholder="Name, e.g. Portofino corner left"
@@ -652,7 +756,12 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
                 onClick={() => (window.location.hash = arrangementHref(l.id))}
               >
                 {l.name}{" "}
-                {l.desk && (
+                {l.kind === "zip" && (
+                  <StatusChip status="draft" className="arr-state">
+                    zip set
+                  </StatusChip>
+                )}
+                {l.kind !== "zip" && l.desk && (
                   <StatusChip status={l.desk.status} className="arr-state">
                     {
                       {
@@ -696,7 +805,11 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
                 y_mm: grid(d.y + p.y - d.my),
               });
             }}
-            onPointerUp={() => (drag.current = null)}
+            onPointerUp={() => {
+              const d = drag.current;
+              drag.current = null;
+              if (d && kind === "zip") void zipSnap(d.i);
+            }}
             onPointerLeave={() => (drag.current = null)}
           >
             <rect
@@ -709,15 +822,8 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
             {placed.map((rings, i) => (
               <g
                 key={i}
-                className={
-                  (sel === i ? "arrange-member on" : "arrange-member") +
-                  (connecting ? " picking" : "")
-                }
+                className={sel === i ? "arrange-member on" : "arrange-member"}
                 onPointerDown={(e) => {
-                  if (connecting) {
-                    void pick(i, e);
-                    return;
-                  }
                   const p = toPlan(e);
                   setSel(i);
                   drag.current = {
@@ -753,14 +859,35 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
                 )}
               </g>
             ))}
-            {connections.map((c, k) => {
+            {kind === "zip" &&
+              (zipView?.open_sides ?? [])
+                .filter((o) => !o.connected)
+                .map((o, k) => (
+                  <line
+                    key={`o${k}`}
+                    className="arrange-open"
+                    data-testid="arr-open-side"
+                    x1={o.a[0]}
+                    y1={-o.a[1]}
+                    x2={o.b[0]}
+                    y2={-o.b[1]}
+                    strokeWidth={view.w / 220}
+                  />
+                ))}
+            {shown.map((c, k) => {
               const r = view.w / 160;
               const mx = (c.a.x_mm + c.b.x_mm) / 2;
               const my = (c.a.y_mm + c.b.y_mm) / 2;
               return (
                 <g
                   key={k}
-                  className="arrange-conn"
+                  className={
+                    c.refused
+                      ? "arrange-conn refused"
+                      : kind === "zip"
+                        ? "arrange-conn zip"
+                        : "arrange-conn"
+                  }
                   data-testid="arr-connection"
                 >
                   <line
@@ -784,14 +911,6 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
                 </g>
               );
             })}
-            {picking && (
-              <circle
-                className="arrange-conn-pick"
-                cx={picking.x_mm}
-                cy={-picking.y_mm}
-                r={view.w / 160}
-              />
-            )}
           </svg>
         </section>
 
@@ -819,22 +938,26 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
               </li>
             ))}
           </ol>
-          {(connections.length > 0 || (editor && members.length > 1)) && (
+          {shown.length > 0 && (
             <div className="arrange-conns">
               <h3>
                 <Icon name="arrangements" />
                 Connections
               </h3>
               <ul>
-                {connections.map((c, k) => (
+                {shown.map((c, k) => (
                   <li key={k}>
                     {CONNECTION_NAMES[c.type] ?? c.type} {c.a.member + 1} ↔{" "}
                     {c.b.member + 1}
                     <span className="muted">
                       {" "}
+                      {c.a.piece && c.b.piece
+                        ? `${c.a.piece} / ${c.b.piece}, `
+                        : ""}
                       {(span(c) / 10).toFixed(1)} cm
                     </span>
-                    {editor && (
+                    {c.refused && <span className="error"> {c.refused}</span>}
+                    {editor && kind === "cover" && (
                       <button
                         className="link"
                         aria-label={`Remove connection ${k + 1}`}
@@ -850,27 +973,6 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
                   </li>
                 ))}
               </ul>
-              {editor && members.length > 1 && (
-                <div className="row">
-                  <button
-                    className={connecting ? "on" : ""}
-                    aria-pressed={connecting}
-                    onClick={() => {
-                      setConnecting(!connecting);
-                      setPicking(null);
-                    }}
-                  >
-                    {connecting ? "Cancel" : "Add zipper"}
-                  </button>
-                  {connecting && (
-                    <span className="muted">
-                      {picking
-                        ? `Now a point on another member's edge.`
-                        : "Click a point on a member's edge."}
-                    </span>
-                  )}
-                </div>
-              )}
             </div>
           )}
           {sel !== null && members[sel] && (
@@ -920,14 +1022,13 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
                           b: { ...c.b, member: at(c.b.member) },
                         })),
                     );
-                    setPicking(null);
                     setSel(null);
                   }}
                 >
                   Remove
                 </button>
               </div>
-              {members.length > 1 && (
+              {members.length > 1 && kind === "cover" && (
                 <div className="row">
                   <span>Snap to</span>
                   <select
@@ -966,7 +1067,7 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
               )}
             </div>
           )}
-          {members.length > 0 && (
+          {members.length > 0 && kind === "cover" && (
             <p className="muted">
               Cover plan: <b>{PLAN_NAMES[footprint]?.[0] ?? footprint}</b>{" "}
               (choose below)
@@ -974,16 +1075,19 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
           )}
           <button
             className="primary"
-            disabled={!members.length || running}
+            disabled={!members.length || running || (kind === "zip" && !zipOk)}
             onClick={() => build()}
           >
             <Icon name="run" />{" "}
-            {running
-              ? "Building the cover…"
-              : editing
-                ? "Build cover again"
-                : "Build cover"}
+            {kind === "zip"
+              ? "Save zip set"
+              : running
+                ? "Building the cover…"
+                : editing
+                  ? "Build cover again"
+                  : "Build cover"}
           </button>
+          {kind === "zip" && setPrice && <ZipPrice price={setPrice} />}
           {built &&
             builtFootprint &&
             builtFootprint !== footprint &&
@@ -1003,13 +1107,13 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
                   : "Calculating: cover surface, seams, flat patterns, cut pieces…"}
             </p>
           )}
-          {built && (
+          {built && kind === "cover" && (
             <p>
               <a href={modelHref(built)}>Open the model ↗</a>{" "}
               <span className="muted">(3D, dimensions, air vents, Unfold)</span>
             </p>
           )}
-          {built && (
+          {built && kind === "cover" && (
             <DeskStatus
               id={built}
               desk={desk}
@@ -1022,7 +1126,7 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
         </section>
       </div>
 
-      {members.length > 0 && (
+      {members.length > 0 && kind === "cover" && (
         <section className="card">
           <h3>
             <Icon name="arrangements" />
@@ -1080,6 +1184,45 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
           )}
         </section>
       )}
+    </div>
+  );
+}
+
+/** A zip set's price (ADR-169): its members' own covers plus the double zippers. */
+function ZipPrice({ price }: { price: SetPrice }) {
+  return (
+    <div className="arrange-price" data-testid="arr-zip-price">
+      <h3>
+        <Icon name="price" />
+        Parts and price
+      </h3>
+      <ul>
+        {price.lines.map((l) => (
+          <li key={l.code}>
+            {l.name}{" "}
+            <span className="muted">
+              {l.qty} {l.unit} · {eur(l.eur)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {price.missing.length > 0 && (
+        <p className="error">Not calculated yet: {price.missing.join(", ")}</p>
+      )}
+      <table>
+        <tbody>
+          {Object.entries(price.channels).map(([k, c]) => (
+            <tr key={k}>
+              <th scope="row">{c.name}</th>
+              <td>
+                {eur(c.members_shown_eur)} + {eur(c.connectors_shown_eur)} ={" "}
+                <b>{eur(c.shown_eur)}</b>
+                {c.show_vat ? " incl. VAT" : " ex VAT"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

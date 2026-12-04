@@ -1,0 +1,190 @@
+"""Zip sets in the studio (ADR-169): a cover's open sides set on its page (editors and admins),
+a zip set made of covers with open sides (snapping, connections made by themselves, no cut file
+of its own, not at the Desk), and its price. Old arrangements read as before."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+import trimesh
+from coverapi.main import create_app
+from fastapi.testclient import TestClient
+
+USERS = (
+    ("rick", "Rick", "admin"),
+    ("vera", "Vera", "editor"),
+    ("vic", "Vic", "viewer"),
+    ("bench", "Bench", "workshop"),
+)
+W, D, H, C = 1000.0, 600.0, 400.0, 20.0
+
+
+def _secret(user: str) -> str:
+    return f"a-long-secret-for-{user[::-1]}-9"
+
+
+def _model(models: Path, model_id: str, open_sides: bool = True) -> None:
+    """A box of furniture whose cover opens on its left and right walls."""
+    d = models / model_id
+    d.mkdir(parents=True)
+    box = trimesh.creation.box(extents=(W, D, H))
+    box.apply_translation((0.0, 0.0, H / 2))
+    v = box.vertices / 1000.0
+    gltf = np.column_stack([v[:, 0], v[:, 2], -v[:, 1]])  # glTF: Y up
+    trimesh.Trimesh(gltf, box.faces).export(d / "model.glb")
+    x0, x1, y0, y1 = -W / 2 - C, W / 2 + C, -D / 2 - C, D / 2 + C
+    prof = [[0.0, 0.0], [D + 2 * C, 0.0], [D + 2 * C, H], [0.0, H]]
+    run = 2 * H + D + 2 * C
+
+    def op(piece: str, a: list[float], b: list[float]) -> dict[str, Any]:
+        return {"piece": piece, "id": "P1", "group": "", "hem_mm": D + 2 * C, "length_mm": run,
+                "profile_mm": prof, "corners_mm": [H, H + D + 2 * C],
+                "plan_mm": [a, b]}  # fmt: skip
+
+    fin: dict[str, Any] = {"pieces": [], "sheet": {"roll_length_mm": 3000.0}}
+    if open_sides:
+        fin["openings"] = [op("skirt-left", [x0, y1], [x0, y0]),
+                           op("skirt-right", [x1, y0], [x1, y1])]  # fmt: skip
+    (d / "finished.json").write_text(json.dumps(fin))
+    (d / "model.json").write_text(json.dumps({"size_mm": [W, D, H]}))
+    (d / "cover.json").write_text(json.dumps({"format_version": 1, "notes": f"{model_id}: x",
+                                              "parameters": {"hull": {"top": "box"}}}))  # fmt: skip
+
+    def wall(name: str, length: float, mates: tuple[str, str]) -> dict[str, Any]:
+        return {"id": "P2", "name": name, "quantity": 1,
+                "outline_mm": [[0, 0], [length, 0], [length, H], [0, H]],
+                "edges": [{"range": [0, 1], "kind": "hem", "length_2d_mm": length,
+                           "z_mm": [0, 0]},
+                          {"range": [1, 2], "kind": "seam", "mate": mates[1],
+                           "length_2d_mm": H, "z_mm": [0, H]},
+                          {"range": [2, 3], "kind": "seam", "mate": "top",
+                           "length_2d_mm": length, "z_mm": [H, H]},
+                          {"range": [3, 0], "kind": "seam", "mate": mates[0],
+                           "length_2d_mm": H, "z_mm": [0, H]}]}  # fmt: skip
+
+    top = {"id": "P1", "name": "top", "quantity": 1, "outline_mm": [[0, 0], [W, 0], [W, D]],
+           "edges": [{"range": [0, 1], "kind": "seam", "mate": "skirt-front", "length_2d_mm": W,
+                      "z_mm": [H, H]}]}  # fmt: skip
+    panels = [top, wall("skirt-left", D, ("skirt-back", "skirt-front")),
+              wall("skirt-front", W, ("skirt-left", "skirt-right"))]  # fmt: skip
+    summary = {"panels": len(panels), "max_stretch_pct": 0.0}
+    (d / "pattern.json").write_text(json.dumps({"panels": panels, "summary": summary}))
+
+
+@pytest.fixture()
+def app(tmp_path: Path) -> Any:
+    root = tmp_path / "data"
+    a = create_app(root, login_required=True)
+    auth = a.state.auth
+    for user, name, role in USERS:
+        u = auth.add_user(user, name, role, f"{user}@example.com", False)
+        auth.set_password(auth.invite(u.id), _secret(user))
+    models = root / "models"
+    _model(models, "box-z")
+    _model(models, "plain", open_sides=False)
+    # an arrangement made before ADR-169: no kind, one cover over everything
+    old = models / "arr-old"
+    old.mkdir()
+    (old / "arrangement.json").write_text(json.dumps({
+        "format_version": 1, "id": "arr-old", "name": "Old", "gap_mm": 0.0,
+        "members": [{"model_id": "box-z", "x_mm": 0, "y_mm": 0, "rot_deg": 0, "mirror": False,
+                     "version": {"size_mm": [W, D, H]}}],
+        "connections": [{"id": "c1", "type": "zipper", "length_mm": 300.0,
+                         "a": {"member": 0, "x_mm": 0, "y_mm": 0, "edge": 0},
+                         "b": {"member": 0, "x_mm": 300, "y_mm": 0, "edge": 0}}]}))  # fmt: skip
+    (old / "cover.json").write_text(json.dumps({"format_version": 1, "tags": ["arrangement"]}))
+    return a
+
+
+def login(app: Any, user: str) -> TestClient:
+    c = TestClient(app)
+    r = c.post("/api/auth/login", json={"username": user, "password": _secret(user)})
+    assert r.status_code == 200, r.text
+    return c
+
+
+def test_open_sides_on_the_cover_page_editors_only(app: Any, tmp_path: Path) -> None:
+    vera, vic, bench = login(app, "vera"), login(app, "vic"), login(app, "bench")
+    url = "/api/models/box-z/open-sides"
+    got = vic.get(url).json()
+    assert got["sides"] == [] and got["can_edit"] is False
+    assert {p["name"]: p["why_not"] for p in got["pieces"]}["skirt-left"] == ""
+    assert "hem" in {p["name"]: p["why_not"] for p in got["pieces"]}["top"]
+    body = {"sides": ["skirt-left"], "group": "Aspen", "run": False}
+    assert vic.put(url, json=body).status_code == 403
+    assert bench.put(url, json=body).status_code == 403
+    assert bench.get(url).status_code == 403  # not on the workshop's allow-list
+    r = vera.put(url, json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["sides"] == ["skirt-left"] and r.json()["job"] is None
+    cover = json.loads((tmp_path / "data/models/box-z/cover.json").read_text())
+    assert cover["parameters"]["features"] == {"connect_sides": "skirt-left",
+                                               "connect_group": "aspen"}  # fmt: skip
+    assert cover["parameters"]["hull"] == {"top": "box"}  # the other settings kept
+    assert vera.get(url).json()["sides"] == ["skirt-left"]
+    bad = vera.put(url, json={"sides": ["top"], "run": False})
+    assert bad.status_code == 400 and "top cannot open" in bad.json()["detail"]
+    assert vera.put(url, json={"sides": [], "group": "", "run": False}).status_code == 200
+    cover = json.loads((tmp_path / "data/models/box-z/cover.json").read_text())
+    assert "features" not in cover["parameters"]
+
+
+def test_a_zip_set_snaps_connects_and_is_kept_without_a_cover(app: Any, tmp_path: Path) -> None:
+    vera = login(app, "vera")
+    members = [{"model_id": "box-z"}, {"model_id": "box-z", "x_mm": W + 150, "y_mm": 60}]
+    r = vera.post("/api/arrangements/zip", json={"members": members, "snap": 1})
+    assert r.status_code == 200, r.text
+    snapped = r.json()["member"]
+    assert snapped["x_mm"] == pytest.approx(W + 2 * C) and snapped["y_mm"] == pytest.approx(0)
+    [c] = r.json()["connections"]
+    assert c["type"] == "zipper-double" and c["connector"]["length_mm"] == 2 * H + D + 2 * C
+    members[1] = snapped
+    made = vera.post("/api/arrangements", json={"name": "Two boxes", "kind": "zip",
+                                                "members": members})  # fmt: skip
+    assert made.status_code == 200, made.text
+    mid = made.json()["model_id"]
+    assert made.json()["job"] is None and len(made.json()["connectors"]) == 1
+    d = tmp_path / "data/models" / mid
+    assert not (d / "cover.json").exists() and not (d / "cut.dxf").exists()
+    one = vera.get(f"/api/arrangements/{mid}").json()
+    assert one["kind"] == "zip" and one["connections"][0]["a"]["piece"] == "skirt-right"
+    kinds = {a["id"]: a["kind"] for a in vera.get("/api/arrangements").json()}
+    assert kinds == {mid: "zip", "arr-old": "cover"}
+    assert mid not in {m["id"] for m in vera.get("/api/models").json()}  # not a cover
+    # no cut file, not at the Desk; connections are made, never drawn
+    assert vera.post(f"/api/arrangements/{mid}/send").status_code == 409
+    conn = {"connections": []}
+    assert vera.put(f"/api/arrangements/{mid}/connections", json=conn).status_code == 409
+    # its kind stays
+    again = {"name": "Two boxes", "model_id": mid, "kind": "cover", "members": members}
+    assert vera.post("/api/arrangements", json=again).status_code == 409
+    # a member without open sides cannot be in a zip set
+    bad = {"name": "x", "kind": "zip", "members": [{"model_id": "plain"}]}
+    assert vera.post("/api/arrangements", json=bad).status_code == 400
+    assert vera.post("/api/arrangements", json={**bad, "kind": "tent"}).status_code == 400
+
+
+def test_a_zip_sets_price_is_its_members_plus_the_double_zippers(app: Any) -> None:
+    vera, vic = login(app, "vera"), login(app, "vic")
+    members = [{"model_id": "box-z"}, {"model_id": "box-z", "x_mm": W + 2 * C}]
+    mid = vera.post("/api/arrangements", json={"name": "Priced", "kind": "zip",
+                                               "members": members}).json()["model_id"]  # fmt: skip
+    r = vera.get(f"/api/prices/set/{mid}")
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert [m["model"] for m in p["members"]] == ["box-z", "box-z"] and p["missing"] == []
+    assert p["parts"]["double_zipper_m"] == pytest.approx((2 * H + D + 2 * C) / 1000)
+    assert any(x["code"] == "double_zipper" for x in p["lines"])
+    b2c = p["channels"]["b2c"]
+    assert b2c["shown_eur"] == pytest.approx(b2c["members_shown_eur"] + b2c["connectors_shown_eur"])
+    assert vic.get(f"/api/prices/set/{mid}").status_code == 403
+    assert vera.get("/api/prices/set/arr-old").status_code == 400
+
+
+def test_an_old_arrangement_reads_as_one_cover_with_its_drawn_connections(app: Any) -> None:
+    vera = login(app, "vera")
+    old = vera.get("/api/arrangements/arr-old").json()
+    assert old["kind"] == "cover"
+    assert old["connections"][0]["type"] == "zipper"  # ADR-167's, kept and read

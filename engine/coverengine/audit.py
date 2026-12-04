@@ -18,6 +18,8 @@ The program measures, for each model:
   pieces given by hand (box_shape.json) are kept as drawn; a drawing cover has no seam inside
   one flat face (seams.flat_split_max_deg; Rens on D1/D2, 9 Oct 2026; ADR-131).
 - vents: the drawing's number, round every side of the cover, none high up a wall (ADR-101);
+- open sides: each piece named in `features.connect_sides` is a wall with its hem at the
+  cover's lower end, and the export made it an opening (zip sets, ADR-169);
 - plan: an arrangement built to follow its pieces lies, seen from above, within the pieces plus
   the clearance: no diagonal across an open corner (ADR-095).
 - outline: a box cover seen from above: no chair space round a chair; round furniture has a
@@ -508,6 +510,34 @@ def vent_checks(
     return [_check("vents", not problems, detail)]
 
 
+def open_side_checks(model_dir: Path, params: EffectiveParams) -> list[dict[str, Any]]:
+    """Open sides (zip sets, ADR-169): every piece named in `features.connect_sides` is a wall
+    whose hem edge reaches the cover's lower end, and the export made it an opening (its zipper
+    run in finished.json's `openings`). Nothing on a cover without open sides."""
+    from coverengine import connect
+
+    names = connect.open_names(params)
+    if not names:
+        return []
+    try:
+        panels = json.loads((model_dir / "pattern.json").read_text(encoding="utf-8"))["panels"]
+        fin = json.loads((model_dir / "finished.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError, KeyError):
+        return [_check("open sides", False, "no pattern or finished pieces to check")]
+    by_name = {p["name"]: p for p in panels}
+    made = {o["piece"]: o for o in fin.get("openings") or []}
+    bad, good = [], []
+    for name in names:
+        why = connect.why_not(by_name.get(name), panels, params)
+        if why:
+            bad.append(f"{name}: {why}")
+        elif name not in made:
+            bad.append(f"{name}: not an opening in the export (export again)")
+        else:
+            good.append(f"{name} {made[name]['length_mm'] / MM_PER_CM:.0f} cm of zipper")
+    return [_check("open sides", not bad, "; ".join(bad + good))]
+
+
 def logo_checks(model_dir: Path, params: EffectiveParams) -> list[dict[str, Any]]:
     """The vents' logo (owner, 16 Oct 2026, T1: "het logo zit nu aan de korte kant van de
     airvent maar moet aan de lange kant aan de onderkant van de airvent met het logo omhoog";
@@ -821,6 +851,7 @@ def measure(model_dir: Path, params: EffectiveParams, write: bool = True) -> dic
     checks += plan_checks(model_dir, params)
     checks += vent_checks(model_dir, params, write)
     checks += logo_checks(model_dir, params)
+    checks += open_side_checks(model_dir, params)
     checks += open_seam_checks(model_dir, params)
     checks += kink_checks(model_dir, params)
 

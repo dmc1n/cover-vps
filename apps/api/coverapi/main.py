@@ -140,6 +140,9 @@ def create_app(
     from coverapi import arrangements
 
     arrangements.install(app, store, jobs)  # furniture placed together, one cover (ADR-089)
+    from coverapi import open_sides
+
+    open_sides.install(app, store, jobs)  # a cover's open sides, for zip sets (ADR-169)
     from coverapi import products_sheet
 
     # the workshop's product list linked to the drawing covers (ADR-091)

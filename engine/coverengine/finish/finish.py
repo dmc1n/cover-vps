@@ -60,6 +60,8 @@ class Piece:
     # opening, where that frame lies on the panel once the hood is sewn on (`logo_on_cover`)
     logo: Array | None = None
     logos: list[Array] = field(default_factory=list)
+    # an open side (zip sets, ADR-169): finished.json's `openings` item for this panel
+    zip_opening: dict[str, Any] | None = None
 
 
 def _p(params: EffectiveParams, key: str) -> float:
@@ -75,6 +77,8 @@ def allowance_of(edge: dict[str, Any], panel: str, params: EffectiveParams) -> f
     """The allowance (mm) added outside this edge of this panel."""
     if edge["kind"] == "hem":
         return _p(params, "hem.allowance_mm")
+    if edge["kind"] == "zipper":  # an open side's edge, on the panel and the cover (ADR-169)
+        return _p(params, "connect.zipper_allowance_mm")
     lap = edge.get("lap_side") == panel
     if params["construction.method"] == "welded":
         return _p(params, "welding.overlap_mm") if lap else 0.0
@@ -1108,12 +1112,21 @@ def finish(
     overlap = _p(params, "welding.overlap_mm")
     vents, vent_warnings = place_vents(panels, params, inner)
     warnings += vent_warnings
+    from coverengine import connect
+
+    zips, open_sides, zip_warnings = connect.zipper_edges(panels, params)
+    warnings += zip_warnings
+    walls = inner if isinstance(inner, Walls) else Walls(inner=inner)
+    hem_pts = [h[0] for h in walls.hems.values()]
+    centre = np.vstack(hem_pts).mean(axis=0) if hem_pts else None
     revision = f"{doc['model_id']} r{doc['parameter_hash'][:6]}"  # param-ok: short revision id
     pieces: list[Piece] = []
     for p in panels:
         outline = np.asarray(p["outline_mm"], dtype=np.float64)
         n = len(outline)
-        edges = p["edges"]
+        # an open side's edges and its neighbours' mating edges are zipper edges (ADR-169)
+        edges = [{**e, "kind": "zipper"} if (p["name"], k) in zips else e
+                 for k, e in enumerate(p["edges"])]  # fmt: skip
         distances = [allowance_of(e, p["name"], params) for e in edges]
         cut = cut_outline(outline, edges, distances)
         piece = Piece(p["id"], p["name"], int(p["quantity"]), cut, outline)
@@ -1171,6 +1184,14 @@ def finish(
                 _p(params, "stitching.allowance_mm"), join_style="mitre"
             )
             piece.pen_lines.append(np.asarray(ring.exterior.coords, dtype=np.float64))
+        if zips:
+            kinds = [str(e["kind"]) for e in edges]
+            if "zipper" in kinds:
+                mine = p["name"] in open_sides
+                connect.zipper_marks(piece, outline, p["edges"], kinds, mine, params)
+            if p["name"] in open_sides:
+                piece.zip_opening, more = connect.opening(p, walls, params, centre)
+                warnings += more
         pieces.append(piece)
     _cord_exits(pieces, panels, params)
     if params["features.middle_cord"]:
@@ -1249,6 +1270,7 @@ def finished_set(
     def pts(a: Array) -> list[list[float]]:
         return [[round(float(x), 2), round(float(y), 2)] for x, y in a]
 
+    openings = [pc.zip_opening for pc in pieces if pc.zip_opening]
     return {
         "format_version": FORMAT_VERSION,
         "engine_version": __version__,
@@ -1274,6 +1296,8 @@ def finished_set(
             for pc in pieces
         ],
         "warnings": warnings,
+        # the open sides (zip sets, ADR-169); only on a cover that has some
+        **({"openings": openings} if openings else {}),
     }
 
 

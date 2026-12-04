@@ -132,6 +132,8 @@ class Store:
             return []
         out = []
         for d in sorted(p for p in self.models.iterdir() if p.is_dir()):
+            if _zip_set(d):  # a zip set is its members, not a cover of its own (ADR-169)
+                continue
             key = _stamp(d)
             hit = _BRIEF.get(d.name)
             if hit is None or hit[0] != key:
@@ -242,6 +244,14 @@ class Store:
         doc["parameters"] = tree
         path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
         return self.parameters(model_id)
+
+
+def _zip_set(d: Path) -> bool:
+    """An arrangement whose members keep their own covers (kind zip, ADR-169)."""
+    if not d.name.startswith("arr-") or (d / "cover.json").is_file():
+        return False
+    doc = _read(d / "arrangement.json") if (d / "arrangement.json").is_file() else None
+    return bool(doc and doc.get("kind") == "zip")
 
 
 def _read(path: Path) -> dict[str, Any] | None:

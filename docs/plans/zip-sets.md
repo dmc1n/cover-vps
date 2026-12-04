@@ -13,13 +13,24 @@ sides: up one side, along the top, down the other side. The hem along the bottom
 
 The owner's answers, 3 Dec 2026:
 
-1. **A connector strip, because it is more universal.** Every open side carries the same zipper
-   half. The panel and the connector strip carry the other half. The strip has a zipper on both
+1. **A connector, because it is more universal.** Every open side carries the same zipper
+   half. The panel and the connector carry the other half. The connector has a zipper on both
    long edges (a double zipper). So any open side fits any other: left to right, right to right
    when mirrored, and three or more in a row.
 2. **The panel is zipped on three sides.** Both verticals and the top. The hem runs on.
 3. **The zipper is YKK's waterproof zipper.**
 4. **S46 is the first model.** Its two straight end walls are skirt-left and skirt-front-2.
+
+**Change, 3 Dec 2026 (later the same day): the connector is a double zipper, not a fabric
+strip.** The owner: "het koppelstuk moet niet breed zijn, is een dubbele rits niet beter, we
+willen geen stilstaand water in de koppelstukken" (the connector must not be wide; isn't a
+double zipper better; we want no standing water in the connectors). So the connector is one
+narrow tape carrying a zipper chain on each edge (or two waterproof zippers joined tape to
+tape): no fabric between, no rain flap, no flat area where water can stand. There is no
+connector piece to cut and no `connectors.dxf`, so nothing of a zip set goes to the Desk but
+its members' own covers. The double zipper is a part on the set's parts list and in its price,
+bought by the metre. The matching of openings stays: a double zipper only fits two open sides
+with the same zipper run.
 
 ## Design
 
@@ -41,9 +52,14 @@ Company defaults in config/defaults.yaml, all "to confirm":
 | `connect.zipper_allowance_mm` | the seam allowance on a zipper edge, on both the cover and the panel |
 | `connect.zipper_eur_per_m` | the price of one metre of zipper chain (two tapes) |
 | `connect.slider_eur` | the price of one slider |
-| `connect.strip_width_mm` | the connector strip's width |
-| `connect.strip_overlap_mm` | the rain flap: the strip lies this much over the seam, to confirm |
+| `connect.double_zipper_eur_per_m` | the price of one metre of double zipper, the connector |
+| `connect.double_zipper_sliders` | the sliders on one double zipper |
 | `connect.minutes_per_m` | the labour minutes per metre of zipper, for information |
+| `connect.match_mm` | two open sides take one double zipper within this |
+| `connect.snap_mm`, `connect.touch_mm` | how near a dropped member snaps; when two open sides touch |
+
+(`connect.strip_width_mm` and `connect.strip_overlap_mm` of the first draft are gone with the
+strip.)
 
 In `finish`:
 
@@ -68,17 +84,17 @@ In `finish`:
 zipper chain, plus one slider. Zipper metres and labour minutes go into the costing's facts and
 lines, so they reach the BOM.
 
-### Connector strip (engine)
+### The connector: a double zipper (engine)
 
-`coverengine.connect.strip(opening_a, opening_b, params)` makes one piece:
+`coverengine.connect.connector(opening_a, opening_b, params)` gives one part, not a piece:
 
-- its length is the zipper run;
-- its width is `strip_width_mm` plus two zipper allowances;
-- it carries a zipper half on each long edge;
-- on the PEN layer: "CONNECTOR", the zipper's name and the run's length.
+- a double zipper as long as the zipper run;
+- `connect.double_zipper_sliders` sliders;
+- priced per metre (`connect.double_zipper_eur_per_m`) with the labour minutes per metre.
 
-It is only made when both openings' profiles match: the same zipper run within
-`connect.match_mm` (to confirm, 10) and the same profile within that tolerance.
+It is only given when both openings match: the same zipper run within `connect.match_mm`
+(to confirm, 10) and the same profile, mirrored as the two face each other, within that
+tolerance. Otherwise it is refused with the reason.
 
 ### Arrangements: a zip set
 
@@ -101,21 +117,21 @@ In a zip set:
   and kept.
 - **Output.** The set is not a new model. Its page lists:
   - every member's own cover: its cut file, approved once at the Desk;
-  - one connector strip per connection, with its cut file `connectors.dxf`;
-  - the set's price, which is the members' prices plus the strips.
+  - one double zipper per connection, its length and sliders, on the set's parts list;
+  - the set's price, which is the members' prices plus the double zippers.
 
   The covers' own files are unchanged by the set.
-- **Approval.** The connector strips are cut from a small generated DXF. It goes to the Desk like
-  an arrangement's cover (ADR-115) and waits for approval.
+- **Approval.** Nothing to approve for the set itself: there is nothing to cut. Its members'
+  covers go to the Desk as every cover does.
 
 ## Phases
 
 1. Engine: open sides on a cover (S46 in staging), zipper edges, openings in finished.json, cost.
    Tests: two open walls on a test box and S46 in staging.
-2. Engine: the connector strip, matching openings. Tests.
+2. Engine: the double zipper, matching openings. Tests.
 3. API and page:
-   - the zip-set arrangement: snapping on hem lines, connections made automatically, the strip's
-     DXF, the set's price;
+   - the zip-set arrangement: snapping on hem lines, connections made automatically, the double
+     zippers on the parts list, the set's price;
    - the cover page's "Open sides" control, editor and admin only.
 
    Tests, and an e2e test in a real browser.

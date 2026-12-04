@@ -6337,3 +6337,106 @@ calibrate. Our nest of 20 sets was 89.1 m.
 - Not in this decision: the studio's S46 differs from the workshop's. The studio's pieces have
   6.26 m² of fabric, the workshop's 5.47 m². Rebuilding S46 (and learning from it) waits for the
   owner.
+
+## ADR-169 — Zip sets: covers with open sides, zipped together by a double zipper (3 Dec 2026)
+
+**Context.** The owner wants some covers placed next to each other, each keeping its own cover,
+zipped together where they meet: two or three S46 (Aspen corner 45) in a row
+(docs/plans/zip-sets.md). On a side that can connect, the side wall is a removable panel zipped
+in on three sides (both verticals and the top; the hem runs on). Every open side carries the
+same zipper half (YKK waterproof); the panel and the connector carry the other half, so any open
+side fits any other. The first plan made the connector a fabric strip with a zipper on each long
+edge. Later the same day the owner changed it: "het koppelstuk moet niet breed zijn, is een
+dubbele rits niet beter, we willen geen stilstaand water in de koppelstukken". The connector is
+a double zipper: one narrow tape with a chain on each edge, no fabric, no flap, nothing flat for
+water to stand on.
+
+**Decision.**
+
+- **Open sides, per model.** `features.connect_sides` (piece names, comma separated; default
+  empty) and `features.connect_group` (only covers of one group match; empty matches any). A
+  named piece must be a wall: one hem edge at the cover's lower end (within
+  `features.vent_min_height_mm` of the lowest hem), every other edge a seam to another piece
+  (`connect.why_not`); otherwise the export warns and the piece stays sewn in, and the audit's
+  new check **open sides** says "check".
+- **finish().** The panel's non-hem edges and its neighbours' mating edges become
+  `kind: "zipper"` (mate and seam id kept) with `connect.zipper_allowance_mm` (20, to confirm)
+  on both, instead of the seam allowance. Pen: "ZIP" inside every zipper edge; on the panel
+  "REMOVABLE SIDE PANEL", "ZIP <zipper>" and a tick at both ends of the zipper run. The vents
+  are placed as before (S46 keeps a vent on each removable panel; to confirm).
+- **finished.json `openings`**, only on a cover that has open sides: per open side `piece`,
+  `id`, `group`, `length_mm` (the zipper run, the sum of the non-hem edges), `hem_mm`,
+  `profile_mm` (the piece flat, seen from outside the cover: the hem from (0,0) to (hem,0)
+  running counter-clockwise round the cover, the piece above; which flat end is which comes from
+  the neighbours at the hem's ends in 3D, `vent_walls`), `corners_mm` (where the run turns),
+  `plan_mm` (the hem line in plan, two points in the model's frame, counter-clockwise) and
+  `zipper`.
+- **The double zipper** (`coverengine.connect.connector`): a part, not a piece. Two open sides
+  take one when their runs and hems agree within `connect.match_mm` (10, to confirm) and their
+  profiles agree within it face to face (one mirrored: its left is the other's right; a
+  mirrored member's profile mirrored again). Its length is the run; it has
+  `connect.double_zipper_sliders` (2, to confirm) sliders. No connector piece, no
+  connectors.dxf: nothing of a zip set is cut but its members' covers, so nothing of it goes to
+  the Desk (the plan's DXF behind the gate fell away with the strip).
+- **Costing.** New `per` counts `zipper_m` (half the zipper edges' length: one chain per joint,
+  its tapes on panel and cover), `slider` (one per open side; the slider stays on the cover's
+  half) and `double_zipper_m`; components zipper (`connect.zipper_eur_per_m`, 8), slider
+  (`connect.slider_eur`, 2.5), double zipper (`connect.double_zipper_eur_per_m`, 16.5) and the
+  operations zipper / double zipper (`connect.minutes_per_m`, 7.5), all to confirm. A price set
+  published before them lacks these rows: for a cover that needs them the yaml's rows are added,
+  their lines noted "from config/defaults.yaml: not in the published price set yet". A cover
+  without open sides has no zipper facts at all. `costing.set_costing`: a set's price is its
+  members' own costings plus the double zippers (with the price set's markup on materials, as a
+  cover's) at each channel's markup, no extra shipping.
+- **Arrangements get a kind.** `kind: "cover"` (one cover over everything, ADR-089; the default
+  and every arrangement.json without the key) or `kind: "zip"`. A zip set builds nothing: its
+  arrangement.json keeps the members, their places, `connections`, `connectors` and
+  `open_sides`, no cover.json, so it is neither on the Desk nor in All covers (store skips it).
+  Its kind cannot change once saved.
+- **Snapping on the hem lines** (`arrange.zip_snap`). A member dropped with an open side's
+  middle within `connect.snap_mm` (750) of another member's is turned so its hem line lies on the
+  other's in the opposite direction and moved so its start meets the other's end: no gap, any
+  angle (S46 into S46 continues the 45° arc). Pairs that take a double zipper come first, then
+  the nearest. The member's frame is mapped as `arrange.placed` maps the furniture (mirror,
+  turn, plan box middle) from the model's frame (model.glb's plan box middle taken off).
+- **Connections made by themselves** (`arrange.zip_connections`): two open sides whose hem
+  lines lie on each other, both ends within `connect.touch_mm` (15), are one ADR-167 connection
+  of type `zipper-double` with `a.piece` / `b.piece`, its ends the joint, `length_mm` the zipper
+  run, `joint_mm`, and `connector` or `refused` (the reason). The page's two-click
+  **Add zipper** is gone; connections drawn before are still read, shown and removable.
+- **API.** `PUT/GET /api/models/{id}/open-sides` (edit to write; viewers 403; not on the
+  workshop's allow-list) writes `features.connect_sides` / `connect_group` into cover.json and
+  queues an export; the changed cut sends a Desk-approved cover back to waiting through its
+  fingerprint (ADR-120). `POST /api/arrangements/zip` (members, optional `snap`) answers the
+  open sides, connections and double zippers as placed, writing nothing. `POST
+  /api/arrangements` takes `kind`; a zip set is written at once (no job). Sending a zip set to
+  the Desk or putting connections on it is refused (409). `GET /api/prices/set/{id}` gives the
+  set's price (editors and admins).
+- **Page.** Arrangements: **One cover / Zip set** (zip only when every member has open sides),
+  free open sides as grey dashes, connections green with the double zipper's length or red with
+  the reason, **Save zip set**, and **Parts and price**. A cover's **Adjust** tab: **Open sides**.
+
+**Measured on S46 in staging** (scripts/zip_sets_stage.py, out/zip-sets/staging; report
+docs/reports/2026-12-03-zip-sets.md): skirt-left and skirt-front-2 each open with a 2478.5 mm
+zipper run (406 + 947.5 + 330 + 795); they match face to face, so S46 into S46 takes one double
+zipper of 2.48 m, and a set of three makes a 137° arc with two. Fabric 6.536 → 6.589 m², roll
+6.48 → 6.53 m (nest 5.68 → 5.72 m); with the yaml's (placeholder) prices the cover costs
+€ 277.13 → € 341.28 (zipper 4.96 m, 2 sliders; seams 9.5 → 4.6 m; 129 → 154 labour minutes,
+information only), B2C € 760.95 → € 924.95. A set of two: € 1,849.90 + € 145.95 for the
+double zipper = € 1,995.85 B2C. The vent on each end wall stays on the removable panel.
+
+**Consequences.**
+
+- config/defaults.yaml: `features.connect_sides`, `features.connect_group`, `connect.*`.
+- A cover without open sides exports byte for byte as before (cut.dxf and finished.json; only
+  finished.json's parameter hash changes, as with every new key in the yaml):
+  `test_without_open_sides_nothing_changes` holds the box's hashes measured with the engine at
+  c54d694, and the live S46 re-exported in staging gave the same cut.dxf.
+- Tests: engine/tests/test_connect.py (open walls on a box, allowances, openings, matching,
+  costing, audit), engine/tests/test_arrange_zip.py (snapping straight, turned, mirrored,
+  sloped; connections; refused; kind), apps/api/tests/test_zip_sets.py (rights, the set, its
+  price, old arrangements).
+- Not built: the double zipper's own drawing for the workshop; a set's members' covers ordered
+  together in the shop; zip sets on the Desk card's plan; connecting different models beyond the
+  profile match and the group; S46 rebuilt to Wahab's pattern (its open sides then follow that
+  pattern).

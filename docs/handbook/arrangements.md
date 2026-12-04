@@ -44,27 +44,56 @@ of its products was changed after the arrangement was made (a new 3D file), the 
 build the cover again. Arrangements made before 7 October 2026 were built with the smoothed
 outline; opened, they offer the default plan, and the page says the cover was built smoothed.
 
-## Connections between pieces (ADR-167)
+## Connections drawn before 3 December 2026 (ADR-167)
 
-Where two pieces of the arrangement meet, you can mark a connection, for now a zipper. Under
-**Connections** press **Add zipper**, click a point on one piece's edge and then a point on
-another piece's edge. The line is drawn with its two ends, its type and its length.
+Arrangements made between ADR-167 and ADR-169 may hold connections drawn by hand (a zipper
+from a point on one piece's edge to a point on another's). They are still shown, listed under
+**Connections** and kept; **Remove** still takes one away. New ones are no longer drawn by
+hand: a zip set makes its own (below).
 
-The studio checks each connection when you save it. A connection is refused, with the reason,
-when:
+## Zip sets: covers zipped together (ADR-169)
 
-- both ends are on the same piece;
-- an end is more than `arrange.connection_tolerance_mm` (30 mm) from a piece's edge;
-- it is shorter than `arrange.connection_min_mm` (50 mm) or longer than
-  `arrange.connection_max_mm` (5000 mm);
-- its line runs across a piece.
+Some covers stand next to each other and keep **their own cover**, zipped together where they
+meet: two or three S46 (Aspen corner 45) in a row. On a side that can connect, the side wall is
+a **removable panel**, zipped in up both sides and over the top; the hem runs on.
 
-An accepted end is moved onto the edge. In an arrangement that is already built, a connection is
-kept as soon as you draw or remove it, without building the cover again. In a new arrangement it
-is kept with **Build cover**. Removing a piece also removes its connections.
+- **Used alone:** the panel is zipped in.
+- **Connected:** the panel is taken out, and the two covers are zipped together with a
+  **double zipper**: one narrow tape with a zipper on each edge, no fabric between, so no water
+  can stand in it (owner, 3 Dec 2026: "we willen geen stilstaand water in de koppelstukken").
+  Every open side carries the same zipper half, so any open side fits any other: left to right,
+  right to right with one of the two mirrored, three or more in a row.
 
-Connections do not change the cover's pieces yet. At the Desk, adding or removing one sends an
-approved arrangement back for approval. Viewers see connections but cannot add or remove them.
+**First, give the covers open sides.** On the cover's page, **Adjust → Open sides**: tick the
+walls that open (S46: skirt-left and skirt-front-2) and **Save & export** (see
+[web-app.md](web-app.md)). The cutting file then has, on those walls and on the edges they are
+zipped to: `connect.zipper_allowance_mm` instead of the seam allowance, "ZIP" in pen along
+every zipper edge, and on the panel "REMOVABLE SIDE PANEL", the zipper's name and a tick at
+both ends of the zipper run. The panel keeps its vent. The cover's cost gets the zipper by the
+metre, one slider per open side and the minutes to sew it in.
+
+**Then make the set.**
+
+1. **Covers → Arrangements**, a name, add the covers (as for one cover).
+2. Choose **Zip set** next to **One cover**. It can be chosen only when every piece has open
+   sides; once saved, a set keeps its kind.
+3. **Drag** a piece near another one and let go: it **snaps** open side to open side, on the
+   covers' real hem lines (not their boxes), turned so the two lines lie on each other with no
+   gap. S46 into S46 continues the arc. It snaps when an open side's middle is within
+   `connect.snap_mm` (75 cm) of another's; a pair that fits one double zipper is preferred.
+   **Mirror** first for right to right.
+4. Wherever two open sides touch (both ends within `connect.touch_mm`, 15 mm), a connection is
+   made by itself: a green line along the joint with **Double zipper · 248 cm** (the zipper
+   run up, over and down). Open sides that touch nobody are grey dashes. Two open sides that
+   touch but do not fit one double zipper (another run length or another shape, more than
+   `connect.match_mm`, 10 mm, apart; or covers of different groups) are shown in red with the
+   reason: mirror one of them, or use another cover.
+5. **Save zip set**. Nothing is built: the set is its covers, placed, with their connections.
+   **Parts and price** then lists the double zippers (metres, sliders, minutes) and the set's
+   price per price list: the covers' own prices plus the double zippers at that list's markup.
+
+A zip set has no cutting file of its own and does not go to the Desk: each cover is approved at
+the Desk as usual, and the double zippers are bought, not cut. It is not listed in All covers.
 
 ## What to know (to be decided with the owner)
 

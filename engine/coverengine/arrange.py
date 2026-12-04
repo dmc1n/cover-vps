@@ -469,3 +469,207 @@ def outline(models: Path, model_id: str) -> dict[str, Any]:
              for p in polys if p.area > 1]  # fmt: skip
     return {"model_id": model_id, "size_mm": [round(float(x), 1) for x in m.extents],
             "outline_mm": rings}  # fmt: skip
+
+
+# ---- zip sets (ADR-169) ---------------------------------------------------------------------
+#
+# An arrangement's kind: "cover" (one cover over every member, ADR-089: the default, and every
+# arrangement.json without the key) or "zip" (each member keeps its own cover; covers with open
+# sides, `features.connect_sides`, are zipped together where two open sides meet, by a double
+# zipper: a part, not a piece to cut). A zip set builds no cover and has no cut file of its own:
+# it is its members, placed, with their connections.
+
+KINDS = ("cover", "zip")
+ZIP_FILE = "finished.json"  # a member's open sides are its export's `openings`
+MM_PER_CM = 10.0  # param-ok: unit conversion
+
+
+def kind_of(doc: dict[str, Any]) -> str:
+    """An arrangement's kind; one written before ADR-169 is one cover over everything."""
+    k = str(doc.get("kind") or "cover")
+    return k if k in KINDS else "cover"
+
+
+def openings_of(models: Path, model_id: str) -> list[dict[str, Any]]:
+    """A model's open sides, from its finished.json (none when it has none or no export)."""
+    path = models / model_id / ZIP_FILE
+    if not path.is_file():
+        return []
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return []
+    return [o for o in doc.get("openings") or [] if o.get("plan_mm")]
+
+
+def _placing(mesh: trimesh.Trimesh, m: Member) -> Any:
+    """The map from the furniture's centred frame (`furniture`) to its place in the plan, as
+    `placed` puts it: mirrored, turned, its plan box's middle at (x_mm, y_mm)."""
+    a = math.radians(m.rot_deg)
+    rot = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
+    flip = np.array([-1.0 if m.mirror else 1.0, 1.0])
+    v = (np.asarray(mesh.vertices[:, :2], dtype=np.float64) * flip) @ rot.T
+    shift = np.array([m.x_mm, m.y_mm]) - (v.min(axis=0) + v.max(axis=0)) / 2
+
+    def xf(p: Any) -> Any:
+        return (np.asarray(p, dtype=np.float64) * flip) @ rot.T + shift
+
+    return xf
+
+
+def _model_centre(models: Path, model_id: str) -> Any:
+    """Where `furniture` puts the model's frame: its plan box's middle, to take off."""
+    loaded = trimesh.load(models / model_id / "model.glb", force="mesh")
+    if not isinstance(loaded, trimesh.Trimesh):
+        raise CoverError(f"{model_id}: its furniture is empty")
+    v = np.asarray(loaded.vertices, dtype=np.float64) * M_TO_MM
+    xy = np.column_stack([v[:, 0], -v[:, 2]])
+    return (xy.min(axis=0) + xy.max(axis=0)) / 2
+
+
+@dataclass
+class PlacedSide:
+    """One open side of a member as it stands in the plan: its hem line from `a` to `b`,
+    counter-clockwise round its own cover (the cover on the left)."""
+
+    member: int
+    piece: str
+    a: Any
+    b: Any
+    opening: dict[str, Any]
+    mirror: bool
+
+
+def placed_openings(models: Path, members: list[Member],
+                    cache: dict[str, Any] | None = None) -> list[PlacedSide]:  # fmt: skip
+    """Every member's open sides, placed in the plan (the members' frame, x_mm and y_mm)."""
+    cache = {} if cache is None else cache
+    out = []
+    for k, m in enumerate(members):
+        ops = openings_of(models, m.model_id)
+        if not ops:
+            continue
+        if m.model_id not in cache:
+            cache[m.model_id] = (furniture(models, m.model_id),
+                                 _model_centre(models, m.model_id))  # fmt: skip
+        mesh, centre = cache[m.model_id]
+        xf = _placing(mesh, m)
+        for o in ops:
+            p0, p1 = (xf(np.asarray(p, dtype=np.float64) - centre) for p in o["plan_mm"])
+            if m.mirror:  # mirrored, the line runs the other way round the cover
+                p0, p1 = p1, p0
+            out.append(PlacedSide(k, str(o["piece"]), p0, p1, o, m.mirror))
+    return out
+
+
+def _angle(p: PlacedSide) -> float:
+    d = p.b - p.a
+    return math.degrees(math.atan2(float(d[1]), float(d[0])))
+
+
+def zip_snap(models: Path, members: list[Member], i: int, params: Any) -> Member:
+    """Member i, dropped near another, put open side to open side on the real hem lines: turned
+    so its open side's hem line lies on the other's in the opposite direction, no gap (S46 into
+    S46 continues the arc). It goes to the other members' open side nearest to any of its own
+    (their middles within `connect.snap_mm`); which of its own goes there is one that takes a
+    double zipper with it, else the nearest: it is turned anyway. Its mirror is kept."""
+    from coverengine import connect
+
+    if not 0 <= i < len(members):
+        raise CoverError(f"no member {i + 1}")
+    cache: dict[str, Any] = {}
+    placed = placed_openings(models, members, cache)
+    mine = [p for p in placed if p.member == i]
+    if not mine:
+        raise CoverError(f"{members[i].model_id} has no open sides (features.connect_sides)")
+    reach = float(params["connect.snap_mm"])
+
+    def gap(p: PlacedSide, q: PlacedSide) -> float:
+        return float(np.linalg.norm((p.a + p.b) / 2 - (q.a + q.b) / 2))
+
+    others = [q for q in placed if q.member != i]
+    near = [(min(gap(p, q) for p in mine), q) for q in others]
+    near = [(d, q) for d, q in near if d <= reach]
+    if not near:
+        who = members[i].model_id
+        raise CoverError(f"no open side within {reach / MM_PER_CM:g} cm of {who}'s")
+    # where it was dropped says which open side it goes to; which of its own open sides goes
+    # there is the one that takes a double zipper (it is turned anyway), else the nearest
+    q = min(near, key=lambda x: x[0])[1]
+    p = min(mine, key=lambda p: (not connect.matches(q.opening, p.opening, params, q.mirror,
+                                                     p.mirror)[0], gap(p, q)))  # fmt: skip
+    m = Member(**asdict(members[i]))
+    m.rot_deg = round((m.rot_deg + _angle(q) + 180.0 - _angle(p)) % 360.0, 4)
+    moved = [*members[:i], m, *members[i + 1 :]]
+    turned = next(x for x in placed_openings(models, moved, cache)
+                  if x.member == i and x.piece == p.piece)  # fmt: skip
+    delta = q.b - turned.a  # its start on the other's end: the two lines lie on each other
+    m.x_mm = round(m.x_mm + float(delta[0]), 3)
+    m.y_mm = round(m.y_mm + float(delta[1]), 3)
+    return m
+
+
+def zip_connections(models: Path, members: list[Member], params: Any) -> dict[str, Any]:
+    """The connections of a zip set, made for every two open sides that touch: their hem lines
+    lie on each other in opposite directions, both ends within `connect.touch_mm`. Each is the
+    ADR-167 connection with the pieces named (`a.piece`, `b.piece`), its ends the joint along
+    the hem; `connector` is the double zipper (`connect.connector`) when the two take one, else
+    `refused` says why. Also every open side as placed, connected or not."""
+    from coverengine import connect
+
+    tol = float(params["connect.touch_mm"])
+    placed = placed_openings(models, members)
+    out: list[dict[str, Any]] = []
+    for x, p in enumerate(placed):
+        for q in placed[x + 1 :]:
+            if p.member == q.member:
+                continue
+            if np.linalg.norm(p.a - q.b) > tol or np.linalg.norm(p.b - q.a) > tol:
+                continue
+            item: dict[str, Any] = {
+                "id": f"c{len(out) + 1}",
+                "type": connect.DOUBLE,
+                "a": {"member": p.member, "piece": p.piece,
+                      "x_mm": round(float(p.a[0]), 1), "y_mm": round(float(p.a[1]), 1)},
+                "b": {"member": q.member, "piece": q.piece,
+                      "x_mm": round(float(p.b[0]), 1), "y_mm": round(float(p.b[1]), 1)},
+                "joint_mm": round(float(np.linalg.norm(p.b - p.a)), 1),
+            }  # fmt: skip
+            try:
+                c = connect.connector(p.opening, q.opening, params, p.mirror, q.mirror)
+                item["length_mm"] = c["length_mm"]
+                item["connector"] = c
+            except CoverError as exc:
+                item["length_mm"] = float(p.opening["length_mm"])
+                item["refused"] = str(exc)
+            out.append(item)
+    ends = {(c[e]["member"], c[e]["piece"]) for c in out for e in ("a", "b")}
+    sides = [{"member": p.member, "piece": p.piece,
+              "a": [round(float(v), 1) for v in p.a], "b": [round(float(v), 1) for v in p.b],
+              "length_mm": p.opening["length_mm"], "connected": (p.member, p.piece) in ends}
+             for p in placed]  # fmt: skip
+    return {"connections": out,
+            "connectors": [c["connector"] for c in out if "connector" in c],
+            "open_sides": sides}  # fmt: skip
+
+
+def write_zip(models: Path, model_id: str, name: str, members: list[Member],
+              params: Any) -> dict[str, Any]:  # fmt: skip
+    """A zip set's arrangement.json: the members (each keeps its own cover), their places and
+    the connections made where open sides touch. No furniture is joined and no cover built."""
+    if not members:
+        raise CoverError("an arrangement needs at least one member")
+    for m in members:
+        if not openings_of(models, m.model_id):
+            raise CoverError(f"{m.model_id} has no open sides: a zip set needs covers with open "
+                             "sides (features.connect_sides)")  # fmt: skip
+    made = zip_connections(models, members, params)
+    doc: dict[str, Any] = {
+        "format_version": 1, "kind": "zip", "id": model_id, "name": name,
+        "members": [{**asdict(m), "version": version(models, m.model_id)} for m in members],
+        **made, "time": time.time(),
+    }  # fmt: skip
+    out = models / model_id
+    out.mkdir(parents=True, exist_ok=True)
+    save(out, doc)
+    return doc
