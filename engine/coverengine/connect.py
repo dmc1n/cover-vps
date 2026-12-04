@@ -13,7 +13,9 @@ This module:
 - `zipper_edges`: which edges of which pieces become zipper edges (the panel's non-hem edges
   and its neighbours' mating edges), and why a named piece cannot open;
 - `opening`: one open side as finished.json's `openings` list keeps it (its zipper run, its
-  flat profile seen from outside, its hem line in plan for snapping, its group);
+  flat profile seen from outside, its hem line in plan for snapping);
+- `group_of`: a cover's zip-set group, read live from its cover.json (never baked into an
+  export, so setting it changes no file but cover.json and no Desk approval reopens);
 - `zipper_marks`: the pen marks on a zipper edge and on the removable panel;
 - `matches` and `connector`: whether two open sides take one double zipper (the same zipper
   run and the same profile, mirrored as they face each other, within `connect.match_mm`), and
@@ -23,6 +25,7 @@ This module:
 from __future__ import annotations
 
 import math
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -51,6 +54,18 @@ def open_names(params: EffectiveParams) -> list[str]:
     """The pieces named in `features.connect_sides`, in order, without repeats."""
     raw = str(params["features.connect_sides"] or "")
     return list(dict.fromkeys(s.strip() for s in raw.split(",") if s.strip()))
+
+
+def group_of(model_dir: Path) -> str:
+    """A cover's zip-set group (`features.connect_group`), read live from its effective
+    parameters: "" when it has none or its cover.json cannot be read. `matches` compares the
+    `group` its callers put on each opening from here, never one baked into finished.json."""
+    from coverengine.params.registry import resolve_model
+
+    try:
+        return str(resolve_model(model_dir)["features.connect_group"] or "").strip().lower()
+    except (OSError, ValueError, KeyError):  # a ParamError is a ValueError
+        return ""
 
 
 def _edge_indices(n: int, rng: list[int]) -> list[int]:
@@ -145,7 +160,8 @@ def opening(
 ) -> tuple[dict[str, Any], list[str]]:
     """One open side for finished.json's `openings`:
 
-    - `piece`, `group`;
+    - `piece`, `id`; no `group`: that is read live (`group_of`), so changing it exports
+      nothing (an export before 4 Dec 2026 carries one, which is ignored);
     - `length_mm`: the zipper run, the sum of the piece's non-hem edges;
     - `hem_mm`: its hem's length;
     - `profile_mm`: the piece's seam-to-seam outline as seen from outside the cover, the hem
@@ -199,11 +215,9 @@ def opening(
     scale = run_len / acc[-1] if acc[-1] else 1.0
     corners = [round(float(acc[j] * scale), 1) for j, i in enumerate(run)
                if 0 < j < len(run) - 1 and i in bounds]  # fmt: skip
-    group = str(params["features.connect_group"] or "")
     return {
         "piece": name,
         "id": panel["id"],
-        "group": group,
         "length_mm": round(run_len, 1),
         "hem_mm": round(hem_len, 1),
         "profile_mm": [[round(float(x), 1), round(float(y), 1)] for x, y in local],

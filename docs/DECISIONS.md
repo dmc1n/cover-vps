@@ -6458,3 +6458,24 @@ double zipper = € 1,995.85 B2C. The vent on each end wall stays on the removab
   both verticals and the top; grey pieces say why not on a click. The tick boxes stay, folded
   under "List". Better later: the 3D viewer with clickable panels, if the owner asks for it.
   Browser check: `apps/web/e2e/zip_sets.py` steps 1 and 2.
+- The group on the Desk (Rens, 4 Dec 2026: "Rens wil graag de group optie ook terug zien in de
+  desk, hier keurt die alles goed en is het makkelijke toevoegen, graag als dropdown"). A Desk card
+  of a cover with open sides (`features.connect_sides` in its cover.json) has a **Zip set** panel
+  on Check: its open sides, read-only, and the group as a dropdown (none, every group a cover
+  uses, GET /api/zip-groups reading cover.json files only, and "New group…", made a lower-case
+  slug). PUT /api/models/<id>/zip-group writes `features.connect_group` alone; editors and admins
+  (a Desk approver is one of them, ADR-164); never viewers, never the workshop (not on its
+  allow-list). The Desk history keeps "zip set group" with who and the old value.
+  Why it reopens no approval: the group is no longer baked into finished.json's `openings`
+  (`connect.opening` stopped writing it, so the export step no longer reads the key and its stamp
+  does not go stale on it); `arrange.openings_of` puts each cover's live group on its openings
+  (`connect.group_of`, its effective parameters), and `connect.matches` compares those. An old
+  finished.json's baked group is ignored rather than used as a fallback: it can only be the value
+  cover.json had at that export, and cover.json is now the one place the group is set. Setting
+  the group therefore changes cover.json (and desk.json's history) only; cut.dxf and its
+  fingerprint stay, the approval holds (`test_the_zip_set_group_is_set_at_the_desk_without_an_export`).
+  The cover page's Open sides box uses the same dropdown; its button says **Save** and exports
+  nothing when only the group changed, **Save & export** when the sides changed. A zip set's saved
+  arrangement.json keeps the connections computed when it was saved; the Arrangements page makes
+  them again from the live groups (POST /api/arrangements/zip) and a save stores those.
+  Browser check: `apps/web/e2e/zip_group.py`.
