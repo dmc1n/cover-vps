@@ -25,6 +25,37 @@ def _secret(user: str) -> str:
     return f"a-long-secret-for-{user[::-1]}-9"
 
 
+def _grid(corner: Any, u: Any, w: Any, n: int = 4) -> tuple[np.ndarray, np.ndarray]:
+    """A flat quad from `corner` along `u` and `w`, as n x n squares of two triangles."""
+    s = np.linspace(0.0, 1.0, n + 1)
+    a, b = np.meshgrid(s, s, indexing="ij")
+    v = np.asarray(corner) + a.reshape(-1, 1) * np.asarray(u) + b.reshape(-1, 1) * np.asarray(w)
+    k = np.arange((n + 1) * (n + 1)).reshape(n + 1, n + 1)
+    q = np.column_stack([k[:-1, :-1].ravel(), k[1:, :-1].ravel(), k[1:, 1:].ravel(),
+                         k[:-1, 1:].ravel()])  # fmt: skip
+    return v, np.vstack([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
+
+
+def _pieces_3d(d: Path) -> None:
+    """The box cover's 3D pieces (panels.npz, labelled in panels.json's order): its top, its
+    left wall and its front wall."""
+    x0, x1, y0, y1 = -W / 2 - C, W / 2 + C, -D / 2 - C, D / 2 + C
+    parts = [_grid((x0, y0, H), (x1 - x0, 0, 0), (0, y1 - y0, 0)),
+             _grid((x0, y0, 0), (0, y1 - y0, 0), (0, 0, H)),
+             _grid((x0, y0, 0), (x1 - x0, 0, 0), (0, 0, H))]  # fmt: skip
+    vs, fs, labels, at = [], [], [], 0
+    for i, (v, f) in enumerate(parts):
+        vs.append(v)
+        fs.append(f + at)
+        labels.append(np.full(len(f), i))
+        at += len(v)
+    v = np.vstack(vs)
+    np.savez(d / "panels.npz", vertices=v, faces=np.vstack(fs), labels=np.concatenate(labels),
+             original_vertex=np.arange(len(v)))  # fmt: skip
+    names = ["top", "skirt-left", "skirt-front"]
+    (d / "panels.json").write_text(json.dumps({"panels": [{"name": n} for n in names]}))
+
+
 def _model(models: Path, model_id: str, open_sides: bool = True) -> None:
     """A box of furniture whose cover opens on its left and right walls."""
     d = models / model_id
@@ -45,6 +76,7 @@ def _model(models: Path, model_id: str, open_sides: bool = True) -> None:
 
     fin: dict[str, Any] = {"pieces": [], "sheet": {"roll_length_mm": 3000.0}}
     if open_sides:
+        _pieces_3d(d)
         fin["openings"] = [op("skirt-left", [x0, y1], [x0, y0]),
                            op("skirt-right", [x1, y0], [x1, y1])]  # fmt: skip
     (d / "finished.json").write_text(json.dumps(fin))
@@ -129,6 +161,34 @@ def test_open_sides_on_the_cover_page_editors_only(app: Any, tmp_path: Path) -> 
     assert vera.put(url, json={"sides": [], "group": "", "run": False}).status_code == 200
     cover = json.loads((tmp_path / "data/models/box-z/cover.json").read_text())
     assert "features" not in cover["parameters"]
+
+
+def test_open_sides_picture_lays_the_walls_open_round_the_top(app: Any) -> None:
+    vic = login(app, "vic")
+    got = vic.get("/api/models/box-z/open-sides").json()
+    by = {p["name"]: p for p in got["pieces"]}
+    x0, y0, y1 = -W / 2 - C, -D / 2 - C, D / 2 + C
+    assert by["skirt-left"]["zip_mm"] == 2 * H + D and by["skirt-front"]["zip_mm"] == 2 * H + W
+    # the top as seen from above
+    top = np.asarray(by["top"]["plan"]["outline"])
+    assert top[:, 0].min() == pytest.approx(x0) and top[:, 1].max() == pytest.approx(y1)
+    assert by["top"]["plan"]["zip"] is None and by["top"]["plan"]["hem"] is None
+    # the left wall turned down outward about its hem: it lies left of the box, H wide
+    left = by["skirt-left"]["plan"]
+    pts = np.asarray(left["outline"])
+    assert pts[:, 0].min() == pytest.approx(x0 - H) and pts[:, 0].max() == pytest.approx(x0)
+    assert pts[:, 1].min() == pytest.approx(y0) and pts[:, 1].max() == pytest.approx(y1)
+    hem = np.asarray(left["hem"])
+    assert np.allclose(hem[:, 0], x0)  # the hem stays where it is
+    zipper = np.asarray(left["zip"])  # both verticals and the top, from one hem end to the other
+    assert len(zipper) == 4 and zipper[:, 0].min() == pytest.approx(x0 - H)
+    assert {tuple(zipper[0]), tuple(zipper[-1])} == {tuple(hem[0]), tuple(hem[-1])}
+    assert x0 - H < left["label"][0] < x0
+    front = np.asarray(by["skirt-front"]["plan"]["outline"])
+    assert front[:, 1].min() == pytest.approx(y0 - H)  # in front of the box
+    # without 3D pieces: no picture, the list alone
+    plain = vic.get("/api/models/plain/open-sides").json()
+    assert all(p["plan"] is None for p in plain["pieces"])
 
 
 def test_a_zip_set_snaps_connects_and_is_kept_without_a_cover(app: Any, tmp_path: Path) -> None:

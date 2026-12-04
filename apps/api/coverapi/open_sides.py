@@ -3,7 +3,11 @@ zipped in, so the cover can be zipped to another one by a double zipper.
 
 - GET /api/models/{model_id}/open-sides   the pieces that may open (walls with their hem at the
                                           bottom), why the others may not, the current choice
-                                          and the openings of the last export
+                                          and the openings of the last export; per piece its
+                                          zipper run (`zip_mm`) and its place in the page's
+                                          picture (`plan`: the cover from above, its walls laid
+                                          open round it, `connect.picture`; null without
+                                          panels.npz)
 - PUT /api/models/{model_id}/open-sides   {sides: [...], group: "", run: true}: writes
                                           `features.connect_sides` and `features.connect_group`
                                           to cover.json and exports again (a job)
@@ -37,6 +41,37 @@ def _read(path: Path) -> dict[str, Any]:
     return doc if isinstance(doc, dict) else {}
 
 
+_PICTURES: dict[tuple[str, ...], dict[str, Any]] = {}
+
+
+def _picture(d: Path, ps: list[dict[str, Any]], params: Any) -> dict[str, Any]:
+    """`connect.picture`, kept while the 3D pieces and the pattern stay the same."""
+    from coverengine import connect
+
+    stamps = []
+    for name in ("panels.npz", "panels.json", "pattern.json"):
+        try:
+            stamps.append(str((d / name).stat().st_mtime_ns))
+        except OSError:
+            stamps.append("-")
+    key = (str(d), *stamps, str(params["features.vent_above_hem_mm"]))
+    if key not in _PICTURES:
+        try:
+            pic = connect.picture(d, ps, params)
+        except (OSError, ValueError, KeyError, IndexError):
+            pic = {}  # a damaged panels.npz: the list alone
+        if len(_PICTURES) > 64:  # param-ok: a few covers' pictures in memory
+            _PICTURES.clear()
+        _PICTURES[key] = pic
+    return _PICTURES[key]
+
+
+def _run_mm(p: dict[str, Any]) -> float:
+    """A wall's zipper run when it opens: its edges other than the hem."""
+    return round(sum(float(e.get("length_2d_mm") or 0.0) for e in p.get("edges") or []
+                     if e.get("kind") != "hem"), 1)  # fmt: skip
+
+
 def install(app: FastAPI, store: Any, jobs: Any) -> None:
     from coverengine import connect
     from coverengine.params.registry import resolve_model
@@ -66,12 +101,19 @@ def install(app: FastAPI, store: Any, jobs: Any) -> None:
         params = resolve_model(d)
         ps = panels(d)
         fin = _read(d / "finished.json")
+        pic = _picture(d, ps, params)
         return {
             "sides": connect.open_names(params),
             "group": str(params["features.connect_group"] or ""),
             "zipper": str(params["connect.zipper"]),
             "pieces": [
-                {"name": p["name"], "id": p["id"], "why_not": connect.why_not(p, ps, params)}
+                {
+                    "name": p["name"],
+                    "id": p["id"],
+                    "why_not": connect.why_not(p, ps, params),
+                    "zip_mm": _run_mm(p),
+                    "plan": pic.get(p["name"]),
+                }
                 for p in ps
             ],  # fmt: skip
             "openings": [

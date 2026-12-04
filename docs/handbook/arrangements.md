@@ -64,9 +64,22 @@ a **removable panel**, zipped in up both sides and over the top; the hem runs on
   Every open side carries the same zipper half, so any open side fits any other: left to right,
   right to right with one of the two mirrored, three or more in a row.
 
-**First, give the covers open sides.** On the cover's page, **Adjust → Open sides**: tick the
-walls that open (S46: skirt-left and skirt-front-2) and **Save & export** (see
-[web-app.md](web-app.md)). The cutting file then has, on those walls and on the edges they are
+**First, give the covers open sides.** On the cover's page, **Adjust → Open sides** shows the
+cover from above with its walls laid open round it, like a box opened flat: the top pieces in
+the middle as you see them from above, every wall folded down outward onto the ground beside
+its own hem, at its true size; the front is at the bottom. Each piece carries its number (P1,
+P2, … as on the cutting file).
+
+- **Click a wall** (or tap it on the iPad; with the keyboard Tab to it and press Enter or
+  Space) to let it open: it turns blue with an orange dashed line along both sides and the top,
+  where the zipper goes (the hem stays), and its zipper length ("zip 248 cm"). Click it again to
+  sew it in. The line under the picture lists what opens (S46: P6 skirt-left, P5 skirt-front-2).
+- **Grey pieces** cannot open (a top, a piece without its hem at the bottom): click one and the
+  line under the picture says why.
+- **List** under the picture folds open the same walls as tick boxes.
+
+Then **Save & export** (see [web-app.md](web-app.md)). A viewer sees the picture but cannot
+change it. The cutting file then has, on those walls and on the edges they are
 zipped to: `connect.zipper_allowance_mm` instead of the seam allowance, "ZIP" in pen along
 every zipper edge, and on the panel "REMOVABLE SIDE PANEL", the zipper's name and a tick at
 both ends of the zipper run. The panel keeps its vent. The cover's cost gets the zipper by the
@@ -76,7 +89,9 @@ metre, one slider per open side and the minutes to sew it in.
 
 1. **Covers → Arrangements**, a name, add the covers (as for one cover).
 2. Choose **Zip set** next to **One cover**. It can be chosen only when every piece has open
-   sides; once saved, a set keeps its kind.
+   sides. A saved arrangement keeps its kind: choosing the other kind on it starts a **new**
+   arrangement with the same pieces (the name gets "(zip set)"), and the saved one stays as it
+   is. Clicking its kind again goes back to the saved one.
 3. **Drag** a piece near another one and let go: it **snaps** open side to open side, on the
    covers' real hem lines (not their boxes), turned so the two lines lie on each other with no
    gap. S46 into S46 continues the arc. It snaps when an open side's middle is within

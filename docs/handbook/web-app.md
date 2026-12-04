@@ -118,8 +118,9 @@ the workshop (revision to cut, files) and the open questions about this cover (A
   **Save for this model** keeps them in the model's `cover.json` and runs again. "use default"
   takes a model's own value away again. Company defaults stay in `config/defaults.yaml`
   ([parameters.md](parameters.md)).
-  Above them, **Open sides** (zip sets, ADR-169): tick the side walls that open (only walls
-  with their hem at the bottom are offered), give a **Group** when only covers of one family
+  Above them, **Open sides** (zip sets, ADR-169): the cover from above with its walls laid
+  open round it; click the walls that open (only walls with their hem at the bottom can be
+  clicked; grey pieces say why not; the same walls as tick boxes under **List**), give a **Group** when only covers of one family
   may be zipped together (e.g. aspen), and press **Save & export**. Each ticked wall becomes a
   removable panel zipped in up both sides and over the top; the cover is exported again, and an
   approved cover goes back to waiting at the Desk because its cut changed. Editors and admins

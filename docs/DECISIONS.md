@@ -6440,3 +6440,21 @@ double zipper = € 1,995.85 B2C. The vent on each end wall stays on the removab
   together in the shop; zip sets on the Desk card's plan; connecting different models beyond the
   profile match and the group; S46 rebuilt to Wahab's pattern (its open sides then follow that
   pattern).
+- A saved arrangement's kind stays fixed (its cover, its Desk approval), but the toggle is no
+  longer locked on it (owner, 4 Dec 2026: two S46 saved as one cover could not become a zip set):
+  the other kind starts a new, unsaved arrangement with the same members, the saved one untouched;
+  its own kind again reopens it. Browser check: `apps/web/e2e/zip_sets.py` step 5.
+- The Open sides box is a picture, not a list of names (owner, 4 Dec 2026: "kunnen we dit visueel
+  weergeven ... dan kunnen we het vak aanklikken waar een rits in moet"): the cover from above with
+  its walls laid open round it, as a box opened flat (`connect.laid_open`/`picture`, from
+  panels.npz; GET open-sides gives each piece its `plan` and its `zip_mm`). Why this view: from
+  straight above the walls are slivers too thin to click; a row of walls side by side ("unrolled")
+  loses where each wall stands, which is the whole question for S46 (which end opens); a 3D view
+  needs orbiting to reach the walls round the back, three.js on the Adjust tab (lazy3d) and picking
+  on the iPad. Laid open, every wall is visible at once, at its true shape and size, beside the
+  hem it belongs to, front at the bottom: S46's two end walls are the two flaps at the arc's ends.
+  Each wall point is turned down about its nearest hem point (its distance from it kept), so a
+  curved wall fans out without overlapping. A chosen wall is blue with an orange dashed zipper on
+  both verticals and the top; grey pieces say why not on a click. The tick boxes stay, folded
+  under "List". Better later: the 3D viewer with clickable panels, if the owner asks for it.
+  Browser check: `apps/web/e2e/zip_sets.py` steps 1 and 2.
