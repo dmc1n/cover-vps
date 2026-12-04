@@ -507,3 +507,7 @@ Viewing is not downloading (ADR-147): the Cutting file view draws cut.dxf on the
 outlines, with "PREVIEW – NOT FOR CUTTING" in the drawing until the Desk approved that very
 fingerprint; never the DXF's bytes, never cut.svg. Admins, approvers and editors see it; the
 workshop only where `desk.dxf_allowed`; viewers never.
+
+## Current cover project inputs
+
+- The workshop's returned answers (4 Dec 2026, fabric and cost price) are recorded outside the public repository in `<data>/answers/answers-2026-12-04.md` and the machine-readable `<data>/answers/answers-2026-12-04.json` (purchase prices stay private). Read both before changing zipper/cover construction logic or prices. They are draft workshop inputs, not production approval.
