@@ -191,3 +191,31 @@ def test_an_added_member_goes_to_a_side_that_takes_a_double_zipper(models: Path)
     b = ar.zip_attach(models, [a, ar.Member("slope-z", 5000, 0)], 1, P)
     [c] = ar.zip_connections(models, [a, b], P)["connections"]
     assert "connector" in c, c.get("refused")
+
+
+def _group(models: Path, model_id: str, group: str) -> None:
+    (models / model_id / "cover.json").write_text(json.dumps(
+        {"format_version": 1, "parameters": {"features": {"connect_group": group}}}))  # fmt: skip
+
+
+def test_the_zip_set_group_is_read_live_from_cover_json(models: Path) -> None:
+    """ADR-169, Rens at the Desk (4 Dec 2026): the group lives in cover.json alone, so setting
+    it exports nothing; an old export's baked `group` is ignored."""
+    write_model(models, "box-y")
+    fin = json.loads((models / "box-y" / "finished.json").read_text())
+    for o in fin["openings"]:
+        o["group"] = "baked"  # an export from before: never read
+    (models / "box-y" / "finished.json").write_text(json.dumps(fin))
+    assert {o["group"] for o in ar.openings_of(models, "box-y")} == {""}
+    a = ar.Member("box-z")
+    b = ar.zip_snap(models, [a, ar.Member("box-y", W + 150, 0)], 1, P)
+    _group(models, "box-z", "aspen")
+    _group(models, "box-y", "teak")
+    [c] = ar.zip_connections(models, [a, b], P)["connections"]
+    assert "groups aspen and teak differ" in c["refused"]
+    _group(models, "box-y", "aspen")
+    [c] = ar.zip_connections(models, [a, b], P)["connections"]
+    assert "connector" in c
+    (models / "box-y" / "cover.json").unlink()  # no group: matches any
+    [c] = ar.zip_connections(models, [a, b], P)["connections"]
+    assert "connector" in c

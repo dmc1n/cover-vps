@@ -19,6 +19,7 @@ import {
   type MeasuredRow,
 } from "./DeskMeasured";
 import { ProductsPanel, type ProductList } from "./DeskProducts";
+import { DeskZipPanel } from "./ZipGroup";
 import {
   PictureThumbs,
   PictureTray,
@@ -153,6 +154,9 @@ interface Card extends Item {
   pages: number;
   dxf_ok: boolean;
   arrangement_info?: Arrangement | null;
+  /** open sides and the zip-set group (ADR-169); null without open sides */
+  zip?: { sides: string[]; group: string } | null;
+  can_set_group?: boolean;
 }
 /** An arrangement on its card (ADR-115): its members, their places, the cover's plan. */
 interface Arrangement {
@@ -1509,6 +1513,14 @@ function CardView({
               </section>
             )}
             {card.product_list && <ProductsPanel list={card.product_list} />}
+            {card.zip && (
+              <DeskZipPanel
+                modelId={card.id}
+                zip={card.zip}
+                canSet={!!card.can_set_group}
+                onSaved={load}
+              />
+            )}
             <section className="d-panel">
               <h3>{arr ? "The arrangement" : "What the program read"}</h3>
               <ul className="d-facts">

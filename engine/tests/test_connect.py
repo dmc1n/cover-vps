@@ -118,7 +118,7 @@ def test_the_openings_in_finished_json() -> None:
     assert left["length_mm"] == pytest.approx(2 * H + D)  # up, over the top, down
     assert left["hem_mm"] == pytest.approx(D)
     assert left["corners_mm"] == pytest.approx([H, H + D])
-    assert left["group"] == "box"
+    assert "group" not in left  # read live from cover.json (connect.group_of)
     assert left["plan_mm"] == [list(PLAN["skirt-left"][0]), list(PLAN["skirt-left"][1])]
     prof = np.asarray(left["profile_mm"])
     assert prof[0].tolist() == [0.0, 0.0] and prof[1].tolist() == [D, 0.0]  # the hem first

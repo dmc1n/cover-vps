@@ -491,7 +491,10 @@ def kind_of(doc: dict[str, Any]) -> str:
 
 
 def openings_of(models: Path, model_id: str) -> list[dict[str, Any]]:
-    """A model's open sides, from its finished.json (none when it has none or no export)."""
+    """A model's open sides, from its finished.json (none when it has none or no export); each
+    with the cover's zip-set group as cover.json has it now (`connect.group_of`)."""
+    from coverengine import connect
+
     path = models / model_id / ZIP_FILE
     if not path.is_file():
         return []
@@ -499,7 +502,9 @@ def openings_of(models: Path, model_id: str) -> list[dict[str, Any]]:
         doc = json.loads(path.read_text(encoding="utf-8"))
     except ValueError:
         return []
-    return [o for o in doc.get("openings") or [] if o.get("plan_mm")]
+    ops = [o for o in doc.get("openings") or [] if o.get("plan_mm")]
+    group = connect.group_of(models / model_id) if ops else ""
+    return [{**o, "group": group} for o in ops]
 
 
 def _placing(mesh: trimesh.Trimesh, m: Member) -> Any:

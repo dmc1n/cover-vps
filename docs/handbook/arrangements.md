@@ -78,6 +78,11 @@ P2, … as on the cutting file).
   line under the picture says why.
 - **List** under the picture folds open the same walls as tick boxes.
 
+The **Group** dropdown under the picture names the cover's family (none, a group another cover
+already has, or **New group…**): only covers of the same group, or one without, take one double
+zipper. The group alone saves without an export, also from the Desk card (Rens, 4 Dec 2026,
+[desk.md](desk.md#zip-set-group-on-the-card-adr-169)); an approval stays.
+
 Then **Save & export** (see [web-app.md](web-app.md)). A viewer sees the picture but cannot
 change it. The cutting file then has, on those walls and on the edges they are
 zipped to: `connect.zipper_allowance_mm` instead of the seam allowance, "ZIP" in pen along

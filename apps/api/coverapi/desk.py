@@ -1298,7 +1298,9 @@ def install(app: FastAPI, store: Any) -> None:
     def card(model_id: str, request: Request) -> dict[str, Any]:
         from coverengine.catalogue import revisions
 
-        current_user(request)
+        from coverapi.open_sides import zip_info
+
+        user = current_user(request)
         d = folder(model_id)
         reopen_if_changed(d, learning)
         pieces, count, vents = _pieces(d)
@@ -1330,6 +1332,10 @@ def install(app: FastAPI, store: Any) -> None:
             "arrangement_info": arrangement_card(d, Path(store.models))
             if is_arrangement(d)
             else None,
+            # a cover with open sides: its sides and zip-set group, the group set here by an
+            # editor or approver without an export (ADR-169, Rens, 4 Dec 2026)
+            "zip": zip_info(d),
+            "can_set_group": user.may("edit"),
         }
 
     @app.get("/api/desk/{model_id}/page/{page}")

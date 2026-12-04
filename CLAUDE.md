@@ -332,6 +332,10 @@ Arrangements → Zip set                       each member keeps its own cover; 
 uv run python scripts/zip_sets_stage.py OUT [--model drawing-s46 --sides skirt-left,skirt-front-2]   a cover with open
                                              sides rebuilt in staging, compared, 2x/3x zip sets priced and drawn (ADR-169)
 apps/web/e2e/zip_sets.py                    open sides and a zip set in a real browser (ADR-169; usage in its docstring)
+Desk card → Check → Zip set                  a cover with open sides: its sides and its zip-set group as a dropdown (Rens, 4 Dec
+                                             2026); PUT /api/models/<id>/zip-group, GET /api/zip-groups; the group lives in
+                                             cover.json alone, read live (connect.group_of): no export, an approval stays
+apps/web/e2e/zip_group.py                   the zip-set group on the Desk card and the Open sides box in a real browser
 uv run python scripts/bbq_models.py OUT [--only a,b] [--steps build,cover,check]   premium barbecues as catalogue models in
                                              staging (bbq-<brand>-<model>): built from published sizes or 3D Warehouse, covered,
                                              audited and re-measured (ADR-119; list and sources in docs/plans/bbq-covers.md)
