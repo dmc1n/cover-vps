@@ -3,6 +3,7 @@ a zip set made of covers with open sides (snapping, connections made by themselv
 of its own, not at the Desk), and its price. Old arrangements read as before."""
 
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -152,8 +153,8 @@ def test_open_sides_on_the_cover_page_editors_only(app: Any, tmp_path: Path) -> 
     assert r.status_code == 200, r.text
     assert r.json()["sides"] == ["skirt-left"] and r.json()["job"] is None
     cover = json.loads((tmp_path / "data/models/box-z/cover.json").read_text())
-    assert cover["parameters"]["features"] == {"connect_sides": "skirt-left",
-                                               "connect_group": "aspen"}  # fmt: skip
+    assert cover["parameters"]["features"] == {"connect_sides": "skirt-left"}
+    assert cover["zip_groups"] == ["aspen"]  # the deprecated group, written as the list
     assert cover["parameters"]["hull"] == {"top": "box"}  # the other settings kept
     assert vera.get(url).json()["sides"] == ["skirt-left"]
     bad = vera.put(url, json={"sides": ["top"], "run": False})
@@ -274,7 +275,8 @@ def test_the_zip_set_group_is_set_at_the_desk_without_an_export(app: Any, tmp_pa
     assert r.status_code == 200, r.text
     assert rick.get("/api/desk/box-z").json()["desk"]["status"] == "approved"
     card = vera.get("/api/desk/box-z").json()
-    assert card["zip"] == {"sides": ["skirt-left"], "group": ""} and card["can_set_group"]
+    assert card["zip"] == {"sides": ["skirt-left"], "groups": [], "group": ""}
+    assert card["can_set_group"]
     assert vic.get("/api/desk/box-z").json()["can_set_group"] is False
     assert vera.get("/api/desk/plain").json()["zip"] is None  # no open sides: no box
     assert vera.get("/api/zip-groups").json() == {"groups": [], "can_set": True}
@@ -286,13 +288,14 @@ def test_the_zip_set_group_is_set_at_the_desk_without_an_export(app: Any, tmp_pa
     assert vera.put(url, json={"group": "bad/name"}).status_code == 400
     r = rick.put(url, json={"group": "Aspen Lounge"})  # an approver (an admin)
     assert r.status_code == 200, r.text
-    assert r.json() == {"model_id": "box-z", "group": "aspen-lounge", "was": ""}
+    assert r.json() == {"model_id": "box-z", "group": "aspen-lounge",
+                        "groups": ["aspen-lounge"], "was": ""}  # fmt: skip
     after = _files(d)
     changed = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
     assert changed == {"cover.json", "desk.json"}  # no export, cut.dxf untouched
     cover = json.loads(after["cover.json"])
-    assert cover["parameters"]["features"] == {"connect_sides": "skirt-left",
-                                               "connect_group": "aspen-lounge"}  # fmt: skip
+    assert cover["parameters"]["features"] == {"connect_sides": "skirt-left"}
+    assert cover["zip_groups"] == ["aspen-lounge"]
     assert cover["parameters"]["hull"] == {"top": "box"}
     card = vera.get("/api/desk/box-z").json()
     assert card["desk"]["status"] == "approved"  # the approval holds
@@ -309,5 +312,337 @@ def test_the_zip_set_group_is_set_at_the_desk_without_an_export(app: Any, tmp_pa
     assert r.json()["group"] == "teak"
     assert vera.get("/api/desk/box-z").json()["desk"]["status"] == "approved"
     assert vera.put(url, json={"group": ""}).json()["was"] == "teak"
-    feats = json.loads((d / "cover.json").read_text())["parameters"]["features"]
-    assert feats == {"connect_sides": "skirt-left"}
+    cover = json.loads((d / "cover.json").read_text())
+    assert cover["parameters"]["features"] == {"connect_sides": "skirt-left"}
+    assert cover["zip_groups"] == []
+
+
+def _cover(d: Path) -> dict[str, Any]:
+    return json.loads((d / "cover.json").read_text())
+
+
+def _approved_with_open_sides(app: Any, tmp_path: Path) -> tuple[TestClient, Path]:
+    rick = login(app, "rick")
+    d = tmp_path / "data/models/box-z"
+    assert rick.put("/api/models/box-z/open-sides",
+                    json={"sides": ["skirt-left"], "run": False}).status_code == 200  # fmt: skip
+    (d / "cut.dxf").write_text("0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n")
+    assert rick.post("/api/desk/box-z", json={"action": "approve"}).status_code == 200
+    return rick, d
+
+
+def test_a_cover_has_a_list_of_zip_set_groups_saved_without_an_export(
+    app: Any, tmp_path: Path
+) -> None:
+    """Multi-family (7 Dec 2026): one product sold as Aspen/Kota/Portofino is in each of those
+    groups. PUT zip-groups replaces the whole list (add, remove, clear), as slugs; it writes
+    cover.json alone, so cut.dxf, finished.json, pattern.json and the approval stay."""
+    rick, d = _approved_with_open_sides(app, tmp_path)
+    vera, vic, bench = (login(app, u) for u in ("vera", "vic", "bench"))
+    url = "/api/models/box-z/zip-groups"
+    before = {n: (d / n).read_bytes() for n in ("cut.dxf", "finished.json", "pattern.json")}
+    # rights: editors, admins and approvers; never a viewer or the workshop
+    assert vic.put(url, json={"groups": ["aspen"]}).status_code == 403
+    assert bench.put(url, json={"groups": ["aspen"]}).status_code == 403
+    # bad input: a slash is two groups (given as two), more than 20, not a list
+    bad = vera.put(url, json={"groups": ["Aspen/Kota"]})
+    assert bad.status_code == 400 and "letters, digits and dashes" in bad.json()["detail"]
+    many = vera.put(url, json={"groups": [f"g{i}" for i in range(21)]})
+    assert many.status_code == 400 and "at most 20" in many.json()["detail"]
+    assert vera.put(url, json={"groups": "aspen"}).status_code == 422
+    assert vera.put(url, json={}).status_code == 422
+    assert "zip_groups" not in _cover(d)  # nothing written by a refusal
+    # add three (typed loosely: slugs, in order, no repeats)
+    r = vera.put(url, json={"groups": ["Aspen", "kota", " ASPEN ", "Porto Fino"]})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"model_id": "box-z", "groups": ["aspen", "kota", "porto-fino"],
+                        "group": "aspen", "was": []}  # fmt: skip
+    assert _cover(d)["zip_groups"] == ["aspen", "kota", "porto-fino"]
+    # remove one: the others stay, nothing replaced
+    r = vera.put(url, json={"groups": ["aspen", "porto-fino"]})
+    assert r.json()["groups"] == ["aspen", "porto-fino"]
+    assert r.json()["was"] == ["aspen", "kota", "porto-fino"]
+    # every reader: open sides, the Desk card, the scan
+    got = vic.get("/api/models/box-z/open-sides").json()
+    assert got["groups"] == ["aspen", "porto-fino"] and got["group"] == "aspen"
+    card = vic.get("/api/desk/box-z").json()
+    assert card["zip"] == {"sides": ["skirt-left"], "groups": ["aspen", "porto-fino"],
+                           "group": "aspen"}  # fmt: skip
+    assert card["desk"]["status"] == "approved"  # the approval holds
+    texts = [h["text"] for h in card["desk"]["history"] if h["action"] == "zip set group"]
+    assert texts == ["aspen, kota, porto-fino (was none)",
+                     "aspen, porto-fino (was aspen, kota, porto-fino)"]  # fmt: skip
+    assert card["desk"]["history"][-1]["by"] == "Vera"
+    # the same list again writes nothing and notes nothing
+    stamp = (d / "cover.json").stat().st_mtime_ns
+    assert vera.put(url, json={"groups": ["aspen", "porto-fino"]}).status_code == 200
+    assert (d / "cover.json").stat().st_mtime_ns == stamp
+    notes = vic.get("/api/desk/box-z").json()["desk"]["history"]
+    assert len(notes) == len(card["desk"]["history"])
+    # clear: an empty list, kept as such
+    r = rick.put(url, json={"groups": []})
+    assert r.json()["groups"] == [] and r.json()["group"] == ""
+    assert _cover(d)["zip_groups"] == []
+    assert vic.get("/api/desk/box-z").json()["desk"]["status"] == "approved"
+    assert {n: (d / n).read_bytes() for n in before} == before  # byte for byte
+
+
+def test_a_legacy_cover_reads_its_one_group_and_moves_to_the_list_on_its_next_save(
+    app: Any, tmp_path: Path
+) -> None:
+    """No eager migration: an old cover.json keeps `features.connect_group` until its groups
+    are saved; then `zip_groups` is written and the scalar dropped, in the same write."""
+    vera, vic = login(app, "vera"), login(app, "vic")
+    d = tmp_path / "data/models/box-z"
+    doc = _cover(d)
+    doc["parameters"]["features"] = {"connect_sides": "skirt-left", "connect_group": "aspen"}
+    (d / "cover.json").write_text(json.dumps(doc))
+    got = vic.get("/api/models/box-z/open-sides").json()
+    assert got["groups"] == ["aspen"] and got["group"] == "aspen"
+    assert vic.get("/api/desk/box-z").json()["zip"]["groups"] == ["aspen"]
+    r = vera.put("/api/models/box-z/zip-groups", json={"groups": ["aspen", "kota"]})
+    assert r.status_code == 200 and r.json()["was"] == ["aspen"]
+    doc = _cover(d)
+    assert doc["zip_groups"] == ["aspen", "kota"]
+    assert doc["parameters"]["features"] == {"connect_sides": "skirt-left"}  # no dual write
+    assert doc["parameters"]["hull"] == {"top": "box"} and doc["notes"] == "box-z: x"
+    # the list wins over a scalar written back by hand, even when empty
+    doc["parameters"]["features"]["connect_group"] = "teak"
+    doc["zip_groups"] = []
+    (d / "cover.json").write_text(json.dumps(doc))
+    assert vic.get("/api/models/box-z/open-sides").json()["groups"] == []
+    assert vic.get("/api/zip-groups").json()["groups"] == []
+
+
+def test_the_group_scan_counts_list_and_legacy_covers_alike(app: Any, tmp_path: Path) -> None:
+    vera, vic = login(app, "vera"), login(app, "vic")
+    models = tmp_path / "data/models"
+    assert vera.put("/api/models/box-z/zip-groups",
+                    json={"groups": ["aspen", "kota"]}).status_code == 200  # fmt: skip
+    doc = _cover(models / "plain")
+    doc["parameters"]["features"] = {"connect_group": "kota"}  # a legacy cover
+    (models / "plain" / "cover.json").write_text(json.dumps(doc))
+    got = vic.get("/api/zip-groups").json()
+    assert got == {"groups": [{"name": "aspen", "covers": 1}, {"name": "kota", "covers": 2}],
+                   "can_set": False}  # fmt: skip
+    assert login(app, "bench").get("/api/zip-groups").status_code == 403
+
+
+def test_the_deprecated_single_group_never_collapses_a_list(app: Any, tmp_path: Path) -> None:
+    """PUT zip-group (old clients) still replaces a cover's one group, but is refused on a
+    cover with more than one; open-sides takes `groups` or the old `group`, not both."""
+    vera = login(app, "vera")
+    d = tmp_path / "data/models/box-z"
+    old, new = "/api/models/box-z/zip-group", "/api/models/box-z/zip-groups"
+    sides = "/api/models/box-z/open-sides"
+    r = vera.put(old, json={"group": "Aspen"})
+    assert r.json() == {"model_id": "box-z", "group": "aspen", "groups": ["aspen"], "was": ""}
+    assert vera.put(old, json={"group": "teak"}).json()["was"] == "aspen"  # one replaces one
+    assert vera.put(old, json={"group": "a/b"}).status_code == 400
+    assert vera.put(new, json={"groups": ["teak", "rattan"]}).status_code == 200
+    for body in ({"group": "aspen"}, {"group": ""}):
+        r = vera.put(old, json=body)
+        assert r.status_code == 409 and "2 zip-set groups" in r.json()["detail"], r.text
+    assert _cover(d)["zip_groups"] == ["teak", "rattan"]
+    # open-sides: both at once is a 400; an old client's first group back is no change; another
+    both = {"sides": ["skirt-left"], "group": "teak", "groups": ["teak"], "run": False}
+    assert vera.put(sides, json=both).status_code == 400
+    r = vera.put(sides, json={"sides": ["skirt-left"], "group": "teak", "run": False})
+    assert r.status_code == 200 and r.json()["groups"] == ["teak", "rattan"]
+    r = vera.put(sides, json={"sides": ["skirt-left"], "group": "aspen", "run": False})
+    assert r.status_code == 409 and _cover(d)["zip_groups"] == ["teak", "rattan"]
+    r = vera.put(sides, json={"sides": ["skirt-left"], "groups": ["kota", "teak"], "run": True})
+    assert r.status_code == 200 and r.json()["groups"] == ["kota", "teak"]
+    assert r.json()["group"] == "kota" and r.json()["job"] is None  # the sides stayed: no export
+    assert vera.put(sides, json={"sides": [], "groups": ["x/y"], "run": False}).status_code == 400
+
+
+def _held_read(monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, threading.Event]:
+    """open_sides' cover.json read made to wait, the first time, until released: the first
+    writer is then inside its read-modify-write while a second one starts (no timing luck)."""
+    from coverapi import open_sides
+
+    inside, release = threading.Event(), threading.Event()
+    real = open_sides._read
+
+    def held(path: Path) -> dict[str, Any]:
+        doc = real(path)
+        if path.name == "cover.json" and not inside.is_set():
+            inside.set()
+            release.wait(5)
+        return doc
+
+    monkeypatch.setattr(open_sides, "_read", held)
+    return inside, release
+
+
+def _in_thread(fn: Any) -> tuple[threading.Thread, list[Any]]:
+    out: list[Any] = []
+
+    def run() -> None:
+        try:
+            out.append(fn())
+        except Exception as e:  # the test reads what happened
+            out.append(e)
+
+    t = threading.Thread(target=run)
+    t.start()
+    return t, out
+
+
+def test_two_cover_json_saves_at_once_keep_both_changes(
+    app: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex review (7 Dec 2026): a groups save and a sides save of one cover run one after
+    the other under the cover's lock, each on the other's result, through a temp file of its
+    own; every other field of cover.json stays."""
+    from coverapi import open_sides
+
+    d = tmp_path / "data/models/box-z"
+    assert "zip_groups" not in _cover(d)
+    inside, release = _held_read(monkeypatch)
+    a, got_a = _in_thread(lambda: open_sides.save_cover(d, "Vera", groups=["aspen", "kota"]))
+    assert inside.wait(5)
+    b, got_b = _in_thread(lambda: open_sides.save_cover(d, "Rick", sides=["skirt-left"]))
+    b.join(0.3)
+    assert b.is_alive()  # the second waits for the first's lock
+    release.set()
+    a.join(5)
+    b.join(5)
+    assert got_a == [[]] and got_b == [["aspen", "kota"]]  # b read a's result
+    doc = _cover(d)
+    assert doc["zip_groups"] == ["aspen", "kota"]
+    assert doc["parameters"]["features"]["connect_sides"] == "skirt-left"
+    assert doc["parameters"]["hull"] == {"top": "box"} and doc["notes"] == "box-z: x"
+    assert not [p.name for p in d.iterdir() if p.name.endswith(".tmp")]  # no temp file left
+
+
+def test_the_deprecated_group_guard_reads_under_the_lock(
+    app: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An old client's single group arriving while a list is being saved: it waits, sees the
+    list (two groups) and is refused, instead of collapsing it to one."""
+    from coverapi import open_sides
+    from fastapi import HTTPException
+
+    d = tmp_path / "data/models/box-z"
+    inside, release = _held_read(monkeypatch)
+    a, got_a = _in_thread(lambda: open_sides.save_cover(d, "Vera", groups=["teak", "rattan"]))
+    assert inside.wait(5)
+    b, got_b = _in_thread(lambda: open_sides.save_cover(d, "Old", group="aspen"))
+    b.join(0.3)
+    assert b.is_alive()
+    release.set()
+    a.join(5)
+    b.join(5)
+    assert isinstance(got_b[0], HTTPException) and got_b[0].status_code == 409
+    assert _cover(d)["zip_groups"] == ["teak", "rattan"]
+    # many writers at once, groups and sides alternating: the last of each wins, nothing lost
+    monkeypatch.undo()
+    threads = [
+        _in_thread(lambda i=i: open_sides.save_cover(d, "Vera", groups=["teak", f"g{i}"]))[0]
+        if i % 2
+        else _in_thread(lambda: open_sides.save_cover(d, "Rick", sides=["skirt-left"]))[0]
+        for i in range(16)
+    ]  # fmt: skip
+    for t in threads:
+        t.join(5)
+    doc = _cover(d)
+    assert doc["zip_groups"][0] == "teak" and len(doc["zip_groups"]) == 2
+    assert doc["parameters"]["features"]["connect_sides"] == "skirt-left"
+    assert doc["parameters"]["hull"] == {"top": "box"} and doc["notes"] == "box-z: x"
+    assert not [p.name for p in d.iterdir() if p.name.endswith(".tmp")]
+
+
+def test_a_parameter_save_keeps_the_groups_and_a_group_save_the_parameters(
+    app: Any, tmp_path: Path
+) -> None:
+    """Codex review (7 Dec 2026): every writer of cover.json keeps what it does not change.
+    The model's settings (PUT parameters) leave `zip_groups`; a group save leaves the
+    settings; a Desk correction's settings leave both."""
+    from coverapi import desk
+
+    rick = login(app, "rick")
+    d = tmp_path / "data/models/box-z"
+    assert rick.put("/api/models/box-z/zip-groups",
+                    json={"groups": ["aspen", "kota"]}).status_code == 200  # fmt: skip
+    r = rick.put("/api/models/box-z/parameters", json={"values": {"hull.clearance_mm": 15}})
+    assert r.status_code == 200
+    doc = _cover(d)
+    assert doc["zip_groups"] == ["aspen", "kota"] and doc["notes"] == "box-z: x"
+    assert doc["parameters"]["hull"]["clearance_mm"] == 15
+    r = rick.put("/api/models/box-z/zip-groups", json={"groups": ["teak"]})
+    assert r.json()["groups"] == ["teak"] and r.json()["was"] == ["aspen", "kota"]
+    doc = _cover(d)
+    assert doc["zip_groups"] == ["teak"] and doc["parameters"]["hull"]["clearance_mm"] == 15
+    desk._set_params(d, {"hull.bridge_gap_mm": 80})
+    doc = _cover(d)
+    assert doc["zip_groups"] == ["teak"] and doc["notes"] == "box-z: x"
+    assert doc["parameters"]["hull"] == {"clearance_mm": 15, "bridge_gap_mm": 80}
+    assert not [p.name for p in d.iterdir() if p.name.endswith(".tmp")]
+
+
+def _held_cover_read(
+    monkeypatch: pytest.MonkeyPatch, module: Any, attr: str
+) -> tuple[threading.Event, threading.Event]:
+    """`module.attr` (a reader of cover.json) made to wait the first time, as `_held_read`."""
+    inside, release = threading.Event(), threading.Event()
+    real = getattr(module, attr)
+
+    def held(path: Path) -> Any:
+        doc = real(path)
+        if path.name == "cover.json" and not inside.is_set():
+            inside.set()
+            release.wait(5)
+        return doc
+
+    monkeypatch.setattr(module, attr, held)
+    return inside, release
+
+
+def test_every_cover_json_writer_waits_for_the_covers_one_lock(
+    app: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex review (7 Dec 2026): the settings save (coverapi/store.py), a Desk correction's
+    settings (desk._set_params) and the zip-set groups share one lock per cover
+    (coverapi/cover_file.py): a writer that starts while another is inside its
+    read-modify-write waits, then works on its result; neither change is lost."""
+    from coverapi import desk, open_sides, store
+
+    d = tmp_path / "data/models/box-z"
+    st = app.state.store
+
+    def race(held: tuple[threading.Event, threading.Event], first: Any, second: Any) -> None:
+        inside, release = held
+        a, got_a = _in_thread(first)
+        assert inside.wait(5)
+        b, got_b = _in_thread(second)
+        b.join(0.3)
+        assert b.is_alive()  # the second waits for the first's lock
+        release.set()
+        a.join(5)
+        b.join(5)
+        assert not any(isinstance(x, Exception) for x in got_a + got_b), (got_a, got_b)
+        monkeypatch.undo()
+
+    # a settings save inside, a group save waits
+    race(_held_cover_read(monkeypatch, store, "_read"),
+         lambda: st.save_parameters("box-z", {"hull.clearance_mm": 15}),
+         lambda: open_sides.save_cover(d, "Vera", groups=["aspen"]))  # fmt: skip
+    doc = _cover(d)
+    assert doc["zip_groups"] == ["aspen"] and doc["parameters"]["hull"]["clearance_mm"] == 15
+    # a group save inside, a settings save waits
+    race(_held_cover_read(monkeypatch, open_sides, "_read"),
+         lambda: open_sides.save_cover(d, "Vera", groups=["aspen", "kota"]),
+         lambda: st.save_parameters("box-z", {"hull.clearance_mm": 25}))  # fmt: skip
+    doc = _cover(d)
+    assert doc["zip_groups"] == ["aspen", "kota"]
+    assert doc["parameters"]["hull"]["clearance_mm"] == 25
+    # a Desk correction's settings inside, a group save waits
+    race(_held_cover_read(monkeypatch, desk, "read_cover"),
+         lambda: desk._set_params(d, {"hull.bridge_gap_mm": 80}),
+         lambda: open_sides.save_cover(d, "Rick", groups=["teak"]))  # fmt: skip
+    doc = _cover(d)
+    assert doc["zip_groups"] == ["teak"]
+    assert doc["parameters"]["hull"] == {"clearance_mm": 25, "bridge_gap_mm": 80}
+    assert not [p.name for p in d.iterdir() if p.name.endswith(".tmp")]

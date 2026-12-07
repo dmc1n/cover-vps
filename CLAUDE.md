@@ -324,7 +324,7 @@ COVER_DATA_DIR=~/cover-data uv run python scripts/desk_gate_all.py --dry-run|--a
                                              in active use, else to the Desk as "ready for approval" (ADR-128; dry run first)
 apps/web/e2e/arrangements_desk.py           the arrangement → Desk workflow in a real browser (ADR-115; usage in its docstring)
 <cover> → Adjust → Open sides                zip sets (ADR-169): side walls that become removable panels zipped in on three sides
-                                             (features.connect_sides/connect_group, PUT /api/models/<id>/open-sides, editors);
+                                             (features.connect_sides + cover.json's zip_groups, PUT /api/models/<id>/open-sides, editors);
                                              openings in finished.json; the zipper's metres, sliders, minutes in the costing
 Arrangements → Zip set                       each member keeps its own cover; dropped members snap open side to open side on
                                              their hem lines, connections (a double zipper, no fabric: no standing water) made
@@ -332,10 +332,13 @@ Arrangements → Zip set                       each member keeps its own cover; 
 uv run python scripts/zip_sets_stage.py OUT [--model drawing-s46 --sides skirt-left,skirt-front-2]   a cover with open
                                              sides rebuilt in staging, compared, 2x/3x zip sets priced and drawn (ADR-169)
 apps/web/e2e/zip_sets.py                    open sides and a zip set in a real browser (ADR-169; usage in its docstring)
-Desk card → Check → Zip set                  a cover with open sides: its sides and its zip-set group as a dropdown (Rens, 4 Dec
-                                             2026); PUT /api/models/<id>/zip-group, GET /api/zip-groups; the group lives in
-                                             cover.json alone, read live (connect.group_of): no export, an approval stays
-apps/web/e2e/zip_group.py                   the zip-set group on the Desk card and the Open sides box in a real browser
+Desk card → Check → Zip set                  a cover with open sides: its sides and its zip-set groups as chips + "Add group…"
+                                             (several per cover, 7 Dec 2026); PUT /api/models/<id>/zip-groups {groups}, GET
+                                             /api/zip-groups; cover.json's top-level zip_groups (legacy features.connect_group
+                                             read while absent; the list wins even empty), read live (connect.groups_of):
+                                             no export, an approval stays; matching pairwise: shared group or either without
+                                             (connect.groups_compatible); deprecated PUT zip-group refused on >1 group
+apps/web/e2e/zip_group.py                   the zip-set groups on the Desk card and the Open sides box in a real browser
 uv run python scripts/bbq_models.py OUT [--only a,b] [--steps build,cover,check]   premium barbecues as catalogue models in
                                              staging (bbq-<brand>-<model>): built from published sizes or 3D Warehouse, covered,
                                              audited and re-measured (ADR-119; list and sources in docs/plans/bbq-covers.md)

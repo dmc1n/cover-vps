@@ -2,7 +2,7 @@
 and zip sets of two and three of it, priced and drawn from above.
 
     uv run python scripts/zip_sets_stage.py OUT [--source ~/cover-data/models] \
-        [--model drawing-s46] [--sides skirt-left,skirt-front-2] [--group aspen]
+        [--model drawing-s46] [--sides skirt-left,skirt-front-2] [--group aspen[,kota]]
 
 Writes only under OUT (never the live covers; `guard_staging_output`):
 
@@ -25,7 +25,7 @@ from typing import Any
 
 import numpy as np
 from coverengine import arrange as ar
-from coverengine import costing
+from coverengine import connect, costing
 from coverengine.cli import main as cover
 from coverengine.export import nest
 from coverengine.params.registry import Registry, resolve_model
@@ -49,8 +49,9 @@ def stage(src: Path, out: Path, sides: str, group: str) -> Path:
     doc = json.loads(cj.read_text(encoding="utf-8")) if cj.is_file() else {"format_version": 1}
     feats = doc.setdefault("parameters", {}).setdefault("features", {})
     feats["connect_sides"] = sides
-    if group:
-        feats["connect_group"] = group
+    if group:  # comma separated: the cover's zip-set groups (cover.json's zip_groups)
+        doc[connect.GROUPS_KEY] = connect.normalize_groups(group.split(","))
+        feats.pop("connect_group", None)
     cj.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     return dst
 

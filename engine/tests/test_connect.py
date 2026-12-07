@@ -265,3 +265,55 @@ def test_the_audit_says_check_when_an_open_side_is_no_wall_with_a_hem(tmp_path: 
     assert ok["ok"] and "skirt-left 140 cm of zipper" in ok["detail"]
     [bad] = open_side_checks(tmp_path, params(**{"features.connect_sides": "top,skirt-left"}))
     assert not bad["ok"] and bad["detail"].startswith("top: 0 hem edges")
+
+
+# ---- zip-set groups: a list per cover (multi-family, 7 Dec 2026) ---------------------------
+
+
+def test_groups_are_slugs_in_order_without_repeats_and_at_most_twenty() -> None:
+    got = connect.normalize_groups(["Aspen", " kota ", "aspen", "", "Porto Fino", "KOTA"])
+    assert got == ["aspen", "kota", "porto-fino"]
+    assert connect.normalize_groups([]) == []
+    with pytest.raises(ValueError, match="letters, digits and dashes"):
+        connect.normalize_groups(["Aspen/Kota"])  # two groups are given as two
+    with pytest.raises(ValueError, match="at most 20"):
+        connect.normalize_groups([f"g{i}" for i in range(connect.GROUPS_MAX + 1)])
+    assert len(connect.normalize_groups([f"g{i}" for i in range(20)] + ["g0"])) == 20
+
+
+def test_the_list_wins_over_the_legacy_scalar_even_when_empty(tmp_path: Path) -> None:
+    legacy: dict[str, Any] = {"parameters": {"features": {"connect_group": "Aspen"}}}
+    assert connect.groups_in_doc(legacy) == ["aspen"]  # an old cover: a list of one
+    assert connect.groups_in_doc({**legacy, "zip_groups": ["kota", "aspen"]}) == ["kota", "aspen"]
+    assert connect.groups_in_doc({**legacy, "zip_groups": []}) == []  # cleared: none
+    assert connect.groups_in_doc({"zip_groups": ["ok", "bad/one", "ok"]}) == ["ok"]  # never fatal
+    assert connect.groups_in_doc({}) == []
+    (tmp_path / "cover.json").write_text(json.dumps({**legacy, "zip_groups": ["teak"]}))
+    assert connect.groups_of(tmp_path) == ["teak"] and connect.group_of(tmp_path) == "teak"
+    assert connect.groups_of(tmp_path / "none") == []
+
+
+def test_groups_match_pairwise_shared_or_either_without_never_transitively() -> None:
+    ok = connect.groups_compatible
+    assert ok(["aspen", "kota"], ["kota"]) == (True, "")  # they share kota
+    assert ok([], ["teak"])[0] and ok(["teak"], [])[0] and ok([], [])[0]  # the legacy wildcard
+    good, why = ok(["aspen"], ["teak", "rattan"])
+    assert not good and why == "groups aspen and teak/rattan differ"
+    # a goes with b and b with c, yet a never with c: no chain through b
+    a, b, c = ["aspen"], ["aspen", "teak"], ["teak"]
+    assert ok(a, b)[0] and ok(b, c)[0] and not ok(a, c)[0]
+
+
+def test_matching_open_sides_read_their_groups_and_the_physical_checks_still_decide() -> None:
+    o = _opening()
+    p = params()
+    r, left = o["skirt-right"], o["skirt-left"]
+    assert connect.matches({**r, "groups": ["aspen", "kota"]}, {**left, "groups": ["kota"]}, p)[0]
+    good, why = connect.matches({**r, "groups": ["aspen"]}, {**left, "groups": ["teak"]}, p)
+    assert not good and "groups aspen and teak differ" in why
+    assert connect.matches({**r, "group": "aspen"}, {**left, "group": "aspen"}, p)[0]  # old
+    assert connect.matches({**r, "groups": []}, {**left, "groups": ["teak"]}, p)[0]
+    # sharing a group never makes two different walls fit
+    longer = {**left, "length_mm": float(left["length_mm"]) + 500, "groups": ["aspen"]}
+    good, why = connect.matches({**r, "groups": ["aspen"]}, longer, p)
+    assert not good and "zipper runs" in why

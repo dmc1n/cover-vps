@@ -64,6 +64,7 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from coverapi.cover_file import cover_lock, read_cover, write_cover
 from coverapi.products_sheet import product_labels, products_card
 
 log = logging.getLogger("coverapi.desk")
@@ -1083,13 +1084,16 @@ def first_steps(key: str) -> list[str]:
 
 
 def _set_params(d: Path, params: dict[str, Any]) -> None:
+    """The correction's settings into cover.json, every other field kept (`zip_groups` too);
+    under the cover's lock, through a temp file of its own (coverapi/cover_file.py)."""
     from coverengine import learned
 
-    doc = _read(d / "cover.json")
-    tree = doc.setdefault("parameters", {})
-    for key, value in params.items():
-        learned.set_dotted(tree, key, value)
-    _write(d / "cover.json", doc)
+    with cover_lock(d):
+        doc = read_cover(d / "cover.json")
+        tree = doc.setdefault("parameters", {})
+        for key, value in params.items():
+            learned.set_dotted(tree, key, value)
+        write_cover(d / "cover.json", doc, indent=1)
 
 
 def seams_of(d: Path) -> list[dict[str, Any]]:
@@ -1176,15 +1180,19 @@ def correct(d: Path, fb: Feedback, user: Any, base: Path) -> dict[str, Any]:
     for key in params:
         if len(first_steps(key)) > len(steps):
             steps = first_steps(key)
-    old_cover = _read(d / "cover.json")
     if params:
-        _set_params(d, params)
-        expect["params"] = params
-        try:
-            resolve_model(d)  # the settings must still resolve before a job is queued
-        except Exception as exc:  # noqa: BLE001
-            _write(d / "cover.json", old_cover)
-            raise HTTPException(400, f"the correction makes the settings invalid: {exc}") from None
+        # set, checked and (when invalid) put back in one hold of the cover's lock: the restore
+        # never overwrites a zip-group or parameter save made in between
+        with cover_lock(d):
+            old_cover = read_cover(d / "cover.json")
+            _set_params(d, params)
+            expect["params"] = params
+            try:
+                resolve_model(d)  # the settings must still resolve before a job is queued
+            except Exception as exc:  # noqa: BLE001
+                write_cover(d / "cover.json", old_cover, indent=1)
+                why = f"the correction makes the settings invalid: {exc}"
+                raise HTTPException(400, why) from None
     if edit is not None:
         learned.add_edit(d, {**edit, "by": who, "time": now})
     entry = {"kind": fb.kind, "op": fb.op, "seam": fb.seam, "piece": fb.piece,

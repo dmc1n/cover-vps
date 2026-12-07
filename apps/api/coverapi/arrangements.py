@@ -40,6 +40,8 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from coverapi.cover_file import cover_lock, write_cover
+
 
 class MemberIn(BaseModel):
     model_id: str
@@ -325,16 +327,18 @@ def install(app: FastAPI, store: Any, jobs: Any) -> None:
         except CoverError as exc:
             raise HTTPException(400, str(exc)) from None
         cj = d / "cover.json"
-        doc: dict[str, Any] = json.loads(cj.read_text()) if cj.is_file() else {"format_version": 1}
-        mine = doc.setdefault("parameters", {})
-        hull = mine.setdefault("hull", {})
-        hull.setdefault("top", str(p["arrange.hull_top"]))
-        hull.setdefault("box_pieces", int(p["arrange.box_pieces"]))  # type: ignore[call-overload]
-        doc["tags"] = sorted(set(doc.get("tags") or []) | {"arrangement"})
-        names = ", ".join(m.model_id for m in members)
-        doc["notes"] = f"Arrangement {body.name} by {user.username}: {names}"
-        doc.setdefault("status", "draft")
-        cj.write_text(json.dumps(doc, indent=2) + "\n")
+        with cover_lock(d):  # one read-modify-write of cover.json (coverapi/cover_file.py)
+            doc: dict[str, Any] = (json.loads(cj.read_text()) if cj.is_file()
+                                   else {"format_version": 1})  # fmt: skip
+            mine = doc.setdefault("parameters", {})
+            hull = mine.setdefault("hull", {})
+            hull.setdefault("top", str(p["arrange.hull_top"]))
+            hull.setdefault("box_pieces", int(p["arrange.box_pieces"]))  # type: ignore[call-overload]
+            doc["tags"] = sorted(set(doc.get("tags") or []) | {"arrangement"})
+            names = ", ".join(m.model_id for m in members)
+            doc["notes"] = f"Arrangement {body.name} by {user.username}: {names}"
+            doc.setdefault("status", "draft")
+            write_cover(cj, doc)
         steps = ["import", "hull", "cut", "flatten", "export"]
         if old is not None:  # at the Desk: a change reopens its approval, never silently
             desk.arrangement_changed(d, changes(old, ar.read(d), Path(store.models)), user,

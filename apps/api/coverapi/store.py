@@ -15,6 +15,8 @@ from typing import Any
 from coverengine.catalogue import compare_files, grade, info, revisions
 from coverengine.params import Registry, resolve_model
 
+from coverapi.cover_file import cover_lock, write_cover
+
 # Files a model folder may hold, by step; the web app offers these for viewing and download.
 STEP_FILES = {
     "import": ["model.glb", "model.json", "parts.json"],
@@ -233,7 +235,6 @@ class Store:
         for key, value in values.items():
             clean[key] = registry.coerce(key, value, "web")
         path = d / "cover.json"
-        doc = _read(path) or {"format_version": 1, "model_id": model_id}
         tree: dict[str, Any] = {}
         for key, v in sorted(clean.items()):
             node = tree
@@ -241,8 +242,12 @@ class Store:
             for part in parents:
                 node = node.setdefault(part, {})
             node[leaf] = v
-        doc["parameters"] = tree
-        path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        # read, changed and written whole under the cover's lock (coverapi/cover_file.py), so
+        # a zip-group or open-sides save at the same moment is never lost (ADR-169)
+        with cover_lock(d):
+            doc = _read(path) or {"format_version": 1, "model_id": model_id}  # broken: raises
+            doc["parameters"] = tree
+            write_cover(path, doc)
         return self.parameters(model_id)
 
 

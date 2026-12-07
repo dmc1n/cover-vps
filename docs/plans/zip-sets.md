@@ -41,8 +41,18 @@ Per model, set in cover.json:
 - `features.connect_sides`: the piece names of the side walls that open, for S46
   `"skirt-left,skirt-front-2"`. Empty means none, which is the default, so nothing changes for
   other covers.
-- `features.connect_group`: optional. Only covers in the same group are offered together, for
-  example `aspen`.
+- Zip-set groups (7 Dec 2026, several per cover): cover.json's top-level `zip_groups`, an
+  ordered list of lower-case slugs without repeats, at most 20, for example
+  `["aspen", "kota", "portofino"]` for a product sold under three names. Not a parameter: set
+  from the Desk card or the cover page (PUT /api/models/<id>/zip-groups, the whole list), read
+  live where covers are matched, so a group save exports nothing and keeps an approval.
+  - Matching, pairwise: two covers with groups are offered together when they share at least
+    one; a cover without a group goes with any. Never transitive. The zipper run, hem and
+    profile checks still decide.
+  - Legacy: `features.connect_group` (one group) is still read while a cover.json has no
+    `zip_groups` key; the key wins even when empty. The next group save writes `zip_groups`
+    and drops the scalar in the same write; nothing is migrated in advance. The deprecated
+    PUT /api/models/<id>/zip-group (one group) is refused on a cover with more than one group.
 
 Company defaults in config/defaults.yaml, all "to confirm":
 
