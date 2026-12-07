@@ -7,7 +7,6 @@
 // once (PUT /api/models/<id>/zip-groups): the groups live in cover.json alone and are read live
 // where covers are matched, so saving exports nothing and a Desk approval stays.
 import { useEffect, useState } from "react";
-import { Heading } from "./icons";
 
 export interface ZipGroupInfo {
   name: string;
@@ -224,58 +223,5 @@ export function ZipGroupsField({
         </p>
       )}
     </>
-  );
-}
-
-/** The Desk card's "Zip set" panel: the cover's open sides (read-only) and its groups, set by
- * an editor, admin or approver right here; the card's approval stays (no export). */
-export function DeskZipPanel({
-  modelId,
-  zip,
-  canSet,
-  onSaved,
-}: {
-  modelId: string;
-  zip: { sides: string[]; groups?: string[]; group?: string };
-  canSet: boolean;
-  onSaved: () => void;
-}) {
-  const fieldId = `zip-groups-${modelId}`;
-  return (
-    <section className="d-panel d-zip" data-testid="desk-zip">
-      <Heading
-        icon="arrangements"
-        info={
-          <>
-            This cover has open sides: removable side panels zipped in, so it
-            can be zipped to another cover by a double zipper (a zip set,
-            Arrangements). A cover may be in several groups (one product sold
-            under several names). Two covers are offered together when they
-            share a group, or when either has none; the zipper and the shape
-            of the sides still decide. Changing the groups saves at once and
-            does not change the cutting file: an approval stays.
-          </>
-        }
-        infoLabel="About the zip set"
-      >
-        Zip set
-      </Heading>
-      <dl className="d-zip-facts">
-        <dt>Open sides</dt>
-        <dd>{zip.sides.join(", ")}</dd>
-        <dt>
-          <span id={`${fieldId}-label`}>Zip-set groups</span>
-        </dt>
-        <dd>
-          <ZipGroupsField
-            id={fieldId}
-            modelId={modelId}
-            value={groupsOf(zip)}
-            canSet={canSet}
-            onSaved={() => onSaved()}
-          />
-        </dd>
-      </dl>
-    </section>
   );
 }

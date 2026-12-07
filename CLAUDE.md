@@ -324,15 +324,21 @@ COVER_DATA_DIR=~/cover-data uv run python scripts/desk_gate_all.py --dry-run|--a
                                              in active use, else to the Desk as "ready for approval" (ADR-128; dry run first)
 apps/web/e2e/arrangements_desk.py           the arrangement → Desk workflow in a real browser (ADR-115; usage in its docstring)
 <cover> → Adjust → Open sides                zip sets (ADR-169): side walls that become removable panels zipped in on three sides
-                                             (features.connect_sides + cover.json's zip_groups, PUT /api/models/<id>/open-sides, editors);
-                                             openings in finished.json; the zipper's metres, sliders, minutes in the costing
+                                             (features.connect_sides + cover.json's zip_groups); read-only here, chosen on the
+                                             Desk card (Desk-first, 7 Dec 2026; "Change at the Desk"); openings in finished.json;
+                                             the zipper's metres, sliders, minutes in the costing
 Arrangements → Zip set                       each member keeps its own cover; dropped members snap open side to open side on
                                              their hem lines, connections (a double zipper, no fabric: no standing water) made
                                              where open sides touch; no cut file, not at the Desk; GET /api/prices/set/<id>
 uv run python scripts/zip_sets_stage.py OUT [--model drawing-s46 --sides skirt-left,skirt-front-2]   a cover with open
                                              sides rebuilt in staging, compared, 2x/3x zip sets priced and drawn (ADR-169)
 apps/web/e2e/zip_sets.py                    open sides and a zip set in a real browser (ADR-169; usage in its docstring)
-Desk card → Check → Zip set                  a cover with open sides: its sides and its zip-set groups as chips + "Add group…"
+Desk card → Check → Zip set                  the canonical place to choose open sides (Desk-first, 7 Dec 2026): shown when the
+                                             card's zip is set or zip_available (a flattened cover with an eligible wall, card
+                                             only, never the queue); the Open sides box embedded (OpenSides.tsx): walls to click,
+                                             Save & export = PUT open-sides {sides, run: true}, the export job followed on the
+                                             card; viewers read-only; the workshop sees facts, never GET open-sides
+                                             (apps/web/e2e/desk_zip_panel.py). Its zip-set groups as chips + "Add group…"
                                              (several per cover, 7 Dec 2026); PUT /api/models/<id>/zip-groups {groups}, GET
                                              /api/zip-groups; cover.json's top-level zip_groups (legacy features.connect_group
                                              read while absent; the list wins even empty), read live (connect.groups_of):

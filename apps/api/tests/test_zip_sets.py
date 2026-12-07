@@ -646,3 +646,169 @@ def test_every_cover_json_writer_waits_for_the_covers_one_lock(
     assert doc["zip_groups"] == ["teak"]
     assert doc["parameters"]["hull"] == {"clearance_mm": 25, "bridge_gap_mm": 80}
     assert not [p.name for p in d.iterdir() if p.name.endswith(".tmp")]
+
+
+# ---- Desk-first (7 Dec 2026): the Desk card is where the open sides are chosen ----------------
+
+
+def _jobs(app: Any, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """Every job the open-sides route submits, its steps; none runs."""
+    seen: list[list[str]] = []
+
+    def fake(spec: Any) -> dict[str, Any]:
+        seen.append(list(spec.steps))
+        steps = [{"name": s, "status": "waiting", "log": ""} for s in spec.steps]
+        return {"id": f"j{len(seen)}", "model_id": spec.model_id, "status": "queued",
+                "steps": steps}  # fmt: skip
+
+    monkeypatch.setattr(app.state.jobs, "submit", fake)
+    return seen
+
+
+def test_a_flattened_cover_without_open_sides_offers_its_walls_on_the_desk_card(
+    app: Any, tmp_path: Path
+) -> None:
+    """drawing-s34: pattern and finished, no connect_sides. The card keeps `zip` null (old
+    clients) and says `zip_available`, so the Desk shows the walls to choose. Every role reads
+    the card; the workshop never needs the open-sides route (it is refused)."""
+    d = tmp_path / "data/models/box-z"
+    assert "features" not in _cover(d)["parameters"]
+    for user in ("rick", "vera", "vic", "bench"):
+        c = login(app, user)
+        r = c.get("/api/desk/box-z")
+        assert r.status_code == 200, (user, r.text)
+        card = r.json()
+        assert card["zip"] is None and card["zip_available"] is True, user
+        assert card["can_set_group"] is (user in ("rick", "vera")), user
+    vic, bench = login(app, "vic"), login(app, "bench")
+    assert bench.get("/api/models/box-z/open-sides").status_code == 403
+    got = vic.get("/api/models/box-z/open-sides").json()  # a viewer sees, never saves
+    assert got["sides"] == [] and got["can_edit"] is False
+    assert {p["name"] for p in got["pieces"] if not p["why_not"]} == {"skirt-left", "skirt-front"}
+    assert "hem" in {p["name"]: p["why_not"] for p in got["pieces"]}["top"]
+    put = vic.put("/api/models/box-z/open-sides", json={"sides": ["skirt-left"]})
+    assert put.status_code == 403
+    # not in the queue: the card alone resolves it
+    queue = login(app, "vera").get("/api/desk").json()
+    assert all("zip_available" not in item for item in queue["items"])
+
+
+def test_no_wall_to_choose_without_a_readable_pattern_or_an_eligible_piece(
+    app: Any, tmp_path: Path
+) -> None:
+    vera = login(app, "vera")
+    d = tmp_path / "data/models/plain"
+    assert vera.get("/api/desk/plain").json()["zip_available"] is True
+    pattern = json.loads((d / "pattern.json").read_text())
+    (d / "pattern.json").unlink()  # not flattened
+    card = vera.get("/api/desk/plain").json()
+    assert card["zip"] is None and card["zip_available"] is False
+    from coverapi.open_sides import zip_available
+
+    # unreadable, empty or odd: nothing offered (the function itself; other card readers of
+    # pattern.json are not this test's subject)
+    odd: list[Any] = [[], "x", ["x", 3], [{"name": "a"}]]
+    for bad in ["{not json", *(json.dumps({"panels": p}) for p in odd)]:
+        (d / "pattern.json").write_text(bad)
+        assert zip_available(d) is False, bad
+    (d / "pattern.json").write_text(json.dumps({"panels": []}))
+    assert vera.get("/api/desk/plain").json()["zip_available"] is False
+    # pieces, none of them a wall that may open (the top alone)
+    top = [p for p in pattern["panels"] if p["name"] == "top"]
+    (d / "pattern.json").write_text(json.dumps({**pattern, "panels": top}))
+    card = vera.get("/api/desk/plain").json()
+    assert card["zip"] is None and card["zip_available"] is False
+
+
+def test_a_side_chosen_at_the_desk_exports_once_and_keeps_the_groups(
+    app: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Desk sends {sides, run: true} without groups: the zip-set groups stay as they are;
+    only a real change of the sides submits an export; the groups alone never do."""
+    seen = _jobs(app, monkeypatch)
+    vera = login(app, "vera")
+    d = tmp_path / "data/models/box-z"
+    url = "/api/models/box-z/open-sides"
+    assert vera.put("/api/models/box-z/zip-groups",
+                    json={"groups": ["aspen", "kota"]}).status_code == 200  # fmt: skip
+    assert seen == []  # the groups alone: no export
+    r = vera.put(url, json={"sides": ["skirt-left"], "run": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["exported"] is True and r.json()["job"]["status"] == "queued"
+    assert r.json()["groups"] == ["aspen", "kota"]
+    assert seen == [["export"]]
+    cover = _cover(d)
+    assert cover["parameters"]["features"] == {"connect_sides": "skirt-left"}
+    assert cover["zip_groups"] == ["aspen", "kota"]
+    assert cover["parameters"]["hull"] == {"top": "box"}
+    # the same sides again (in another order too): no change, no export
+    again = vera.put(url, json={"sides": [" skirt-left "], "run": True})
+    assert again.status_code == 200 and again.json()["exported"] is False
+    assert again.json()["job"] is None and seen == [["export"]]
+    assert vera.put("/api/models/box-z/zip-groups", json={"groups": ["kota"]}).status_code == 200
+    assert seen == [["export"]]
+    # the configured cover stays offered on the card, its sides and groups read back
+    card = vera.get("/api/desk/box-z").json()
+    assert card["zip"] == {"sides": ["skirt-left"], "groups": ["kota"], "group": "kota"}
+    assert card["zip_available"] is True
+    got = vera.get(url).json()
+    assert got["sides"] == ["skirt-left"] and got["can_edit"] is True
+    assert {p["name"]: p["why_not"] for p in got["pieces"]}["skirt-left"] == ""
+    # a second wall: a change, one more export
+    r = vera.put(url, json={"sides": ["skirt-left", "skirt-front"], "run": True})
+    assert r.json()["exported"] is True and seen == [["export"], ["export"]]
+    assert _cover(d)["zip_groups"] == ["kota"]
+
+
+def test_a_chosen_side_that_can_no_longer_open_stays_visible_and_can_be_dropped(
+    app: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new cut can make a chosen wall ineligible (here: a second hem edge). The card still
+    shows the zip set (its `zip`, even with nothing eligible left), the open-sides route names
+    the side and why, and a save without it is accepted and exports (the side was dropped)."""
+    seen = _jobs(app, monkeypatch)
+    vera = login(app, "vera")
+    d = tmp_path / "data/models/box-z"
+    url = "/api/models/box-z/open-sides"
+    assert vera.put(url, json={"sides": ["skirt-left"], "run": False}).status_code == 200
+    pattern = json.loads((d / "pattern.json").read_text())
+    for p in pattern["panels"]:
+        if p["name"] in ("skirt-left", "skirt-front"):
+            p["edges"][2]["kind"] = "hem"  # its top edge a hem too: no longer a wall
+    (d / "pattern.json").write_text(json.dumps(pattern))
+    card = vera.get("/api/desk/box-z").json()
+    assert card["zip"]["sides"] == ["skirt-left"]  # still shown: the panel stays
+    assert card["zip_available"] is False
+    got = vera.get(url).json()
+    assert got["sides"] == ["skirt-left"]
+    assert "hem edges" in {p["name"]: p["why_not"] for p in got["pieces"]}["skirt-left"]
+    # saving it again is refused (it cannot open); saving without it drops it
+    bad = vera.put(url, json={"sides": ["skirt-left"], "run": True})
+    assert bad.status_code == 400 and "skirt-left cannot open" in bad.json()["detail"]
+    r = vera.put(url, json={"sides": [], "run": True})
+    assert r.status_code == 200 and r.json()["exported"] is True and seen == [["export"]]
+    assert "features" not in _cover(d)["parameters"]
+    assert vera.get("/api/desk/box-z").json()["zip"] is None
+
+
+def test_the_desk_card_embeds_the_open_sides_editor_and_the_cover_page_reads_it() -> None:
+    """The web app's wiring (source checks; the browser run is apps/web/e2e/desk_zip_panel.py):
+    the card shows the panel when a side is configured or a wall may open, reuses the Open
+    sides box (no second persistence), follows the export job; the workshop never loads the
+    open-sides route; the cover page shows the box read-only with a link to the Desk."""
+    web = Path(__file__).resolve().parents[3] / "apps/web/src"
+    desk = (web / "Desk.tsx").read_text(encoding="utf-8")
+    flat = " ".join(desk.split())
+    assert "{(card.zip || card.zip_available || !!zipTrack || zipStarting) && (" in flat
+    assert "canLoad={!workshopLogin}" in desk
+    assert "onJob={onZipJob}" in desk and "deskZipJobs.tick()" in desk
+    sides = (web / "OpenSides.tsx").read_text(encoding="utf-8")
+    panel = sides[sides.index("export function DeskZipPanel") :]
+    assert "<OpenSides" in panel and "embedded" in panel and "{canLoad ? (" in panel
+    assert "fetch(" not in panel  # every request is the box's own
+    assert "body: JSON.stringify({ sides: chosen, run: true })" in sides  # never groups
+    assert "const usable = usableSides(d.sides, d.pieces);" in sides
+    assert "setChosen(usable);" in sides
+    app_src = (web / "App.tsx").read_text(encoding="utf-8")
+    box = app_src[app_src.index("<OpenSides") :][:200]
+    assert "readOnly" in box and "deskLink={deskHref(id)}" in box

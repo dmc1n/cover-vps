@@ -8,8 +8,15 @@
 // A reject or a comment takes pictures, marked in red (DeskPictures.tsx, ADR-096).
 // Arrangements (ADR-115): the series ARR; their card shows the members, their places and the
 // cover's plan from above instead of a drawing; their maker sends them, Rens or Wout approve.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type ModelDetail } from "./api";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { api, type Job, type ModelDetail } from "./api";
 import { Viewer } from "./lazy3d";
 import { CuttingFile } from "./CutView";
 import { Corrections, RulesBar } from "./DeskCorrect";
@@ -19,7 +26,8 @@ import {
   type MeasuredRow,
 } from "./DeskMeasured";
 import { ProductsPanel, type ProductList } from "./DeskProducts";
-import { DeskZipPanel } from "./ZipGroup";
+import { DeskZipPanel } from "./OpenSides";
+import { zipJobLive, zipJobStore } from "./openSidesState";
 import {
   PictureThumbs,
   PictureTray,
@@ -156,6 +164,8 @@ interface Card extends Item {
   arrangement_info?: Arrangement | null;
   /** open sides and the zip-set group (ADR-169); null without open sides */
   zip?: { sides: string[]; groups?: string[]; group?: string } | null;
+  /** some wall may open: the Zip set panel offers them before any side is chosen */
+  zip_available?: boolean;
   can_set_group?: boolean;
 }
 /** An arrangement on its card (ADR-115): its members, their places, the cover's plan. */
@@ -300,6 +310,15 @@ async function getJSON<T>(url: string, body?: unknown): Promise<T> {
   }
   return data as T;
 }
+
+/** Every cover's export a Zip set save (or its retry) started, kept by model id for the
+ * page session (Codex final review, 7 Dec 2026): the Desk page polls it, so choosing another
+ * card never stops the polling, the hold on Save & export or the reload of the cover it ended
+ * on; returning to a card shows where its export is now (openSidesState.ts, zipJobStore). */
+export const deskZipJobs = zipJobStore<Job>(
+  (id) => api.job(id),
+  (id) => api.rerunJob(id),
+);
 
 /** What a failed action says on the screen: never silent (14 Oct 2026). */
 export function failText(what: string, e: unknown): string {
@@ -484,6 +503,27 @@ export function Desk({
   itemsRef.current = items;
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  // the Zip set exports (deskZipJobs): polled here, on the page, not on the card, so they go
+  // on while another card is open; one that ended reloads the list, and its card when open
+  const zipTracks = useSyncExternalStore(
+    deskZipJobs.subscribe,
+    deskZipJobs.get,
+  );
+  const zipLive = Object.values(zipTracks).some((t) => zipJobLive(t.job));
+  useEffect(() => {
+    if (!zipLive) return;
+    void deskZipJobs.tick(); // at once on (re)mounting, then every interval
+    const t = setInterval(() => void deskZipJobs.tick(), 2000);
+    return () => clearInterval(t);
+  }, [zipLive]);
+  useEffect(
+    () =>
+      deskZipJobs.onEnded((modelId) => {
+        void load();
+        if (selectedRef.current === modelId) setCardRev((n) => n + 1);
+      }),
+    [load],
+  );
   /** the card after this one in the list as it is now (before the action changes it) */
   const nextAfter = useCallback((id: string): string | null => {
     const list = itemsRef.current;
@@ -1022,6 +1062,33 @@ function CardView({
     return () => clearInterval(t);
   }, [aiJob, id, load, onChanged]);
 
+  // the export a Zip set save started (new open sides, Desk-first), or its retry: kept and
+  // polled by the Desk page (deskZipJobs, by model id), read here, so it survives choosing
+  // another card and shows its state on returning. When it ends the page reloads the card (its
+  // new cut, the Desk's fingerprint status) and the list. The approval is the Desk's own
+  // logic: nothing approved or reopened from here. A poll that gets no answer is not a failed
+  // export: the job stays, its status is unknown and the next interval asks again.
+  const zipTrack = useSyncExternalStore(
+    deskZipJobs.subscribe,
+    deskZipJobs.get,
+  )[id];
+  // a new export (a sides save) starts with a known status
+  const onZipJob = useCallback((j: Job) => deskZipJobs.start(id, j), [id]);
+  // a failed or interrupted export run again (POST /api/jobs/<id>/rerun), followed as new
+  const onZipRetry = useCallback(async () => {
+    await deskZipJobs.retry(id);
+  }, [id]);
+  // a sides save's or a retry's start in flight (one shared lock per cover, Codex final
+  // review 2): both buttons wait for it, the competing action is refused by the store
+  const zipStarting = !!useSyncExternalStore(
+    deskZipJobs.subscribe,
+    deskZipJobs.starting,
+  )[id];
+  const onZipStartLock = useCallback(
+    (run: () => Promise<void>) => deskZipJobs.withStart(id, "save", run),
+    [id],
+  );
+
   // one action at a time (14 Oct 2026: an approval stamps the drawings for seconds, the button
   // gave no sign and people clicked again): busy on the screen, then the outcome in words,
   // the list and its counts refreshed, and on to the next card
@@ -1513,11 +1580,25 @@ function CardView({
               </section>
             )}
             {card.product_list && <ProductsPanel list={card.product_list} />}
-            {card.zip && (
+            {/* also while the store follows an export of this cover (a failed or interrupted
+                one included) or one is starting: a new cut without the stale sides may make
+                zip and zip_available false, and Retry export must stay reachable */}
+            {(card.zip ||
+              card.zip_available ||
+              !!zipTrack ||
+              zipStarting) && (
               <DeskZipPanel
                 modelId={card.id}
-                zip={card.zip}
+                zip={card.zip ?? null}
                 canSet={!!card.can_set_group}
+                canLoad={!workshopLogin}
+                stamp={stamp}
+                job={zipTrack?.job ?? null}
+                jobUnknown={zipTrack?.unknown ?? ""}
+                onJob={onZipJob}
+                onRetry={onZipRetry}
+                starting={zipStarting}
+                startLock={onZipStartLock}
                 onSaved={load}
               />
             )}

@@ -2,7 +2,8 @@
 groups per cover, 7 Dec 2026), in Chromium.
 
 1. Rens (an editor who approves) approves the cover with open sides at the Desk (by the API),
-   opens its card: the **Zip set** panel on Check shows its open sides and **Zip-set groups**:
+   opens its card: the **Zip set** panel on Check shows its open sides (the Open sides box,
+   both walls pressed; Desk-first, 7 Dec 2026) and **Zip-set groups**:
    a chip per group (each with a remove button) and an **Add group…** dropdown: every other
    group a cover uses (with counts), New group…. Screenshots of the card at 1440 and on an
    iPad (1024 px, touch), light and dark.
@@ -12,8 +13,8 @@ groups per cover, 7 Dec 2026), in Chromium.
    (read from the scratch data, COVER_E2E_DATA), no export job starts, History says
    "zip set group". Then back to the first group alone.
 3. Vic (a viewer) and the workshop login see the chips, no remove buttons, no dropdown.
-4. Vera on the cover page's Open sides box: the same picker saves at once; no export job
-   starts, **Save & export** stays disabled (the sides did not change); the approval holds.
+4. Vera on the cover page's Open sides box: read-only (chips without a dropdown, no wall to
+   click, no Save & export), **Change at the Desk** leads to the card; nothing is written.
 
 Run against a running studio with a scratch data copy (never the live data) holding a cover with
 open sides and a Desk card (drawing-s46, its group aspen; a second cover in another group), the
@@ -95,7 +96,11 @@ async def main() -> None:
         await rens.goto(f"{URL}/#/work/desk/{MODEL}")
         panel = rens.get_by_test_id("desk-zip")
         await expect(panel).to_be_visible(timeout=SLOW)
-        await expect(panel).to_contain_text("skirt-left, skirt-front-2")
+        # the Open sides box inside the panel (Desk-first): both open sides pressed
+        for side in ("skirt-left", "skirt-front-2"):
+            await expect(panel.get_by_test_id(f"open-side-{side}")).to_have_attribute(
+                "aria-pressed", "true", timeout=SLOW
+            )
         picker = panel.get_by_role("group", name="Zip-set groups")
         await expect(picker).to_contain_text("aspen")
         add = picker.get_by_role("combobox", name="Add a zip-set group")
@@ -104,7 +109,7 @@ async def main() -> None:
         await panel.get_by_role("button", name="About the zip set").click()
         await expect(rens.get_by_text("does not change the cutting file")).to_be_visible()
         await rens.keyboard.press("Escape")
-        said = panel.get_by_role("status")
+        said = panel.locator(".zip-groups-msg")  # the groups' own line (the box has its own)
 
         async def chips() -> list[str]:
             return [str(await c.get_attribute("data-group"))
@@ -165,7 +170,7 @@ async def main() -> None:
             await expect(remove).to_have_count(0)
             await ctx.close()
 
-        # 4. the cover page: the groups save at once, without an export
+        # 4. the cover page (Desk-first, 7 Dec 2026): the box read-only, a link to the Desk card
         _, vera = await as_user("vera")
         jobs: list[str] = []
         vera.on("request", lambda q: jobs.append(f"{q.method} {q.url}")
@@ -174,19 +179,17 @@ async def main() -> None:
         box = vera.get_by_test_id("open-sides")
         await expect(box).to_be_visible(timeout=SLOW)
         group = box.get_by_role("group", name="Zip-set groups")
-        await expect(group.locator(".zip-group-chip")).to_have_text(["aspen×"])
-        save = box.get_by_role("button", name="Save the open sides and export the cover again")
-        await expect(save).to_be_disabled()
-        await group.get_by_role("combobox", name="Add a zip-set group").select_option("rattan")
-        said = box.get_by_role("status").filter(has_text="Groups saved")
-        await expect(said).to_have_text("Groups saved: aspen, rattan", timeout=SLOW)
-        await expect(save).to_be_disabled()  # the sides did not change: nothing to export
-        await box.screenshot(path=f"{SHOTS}/open-sides-groups-1440.png")
+        await expect(group.locator(".zip-group-chip")).to_have_text(["aspen"])
+        await expect(group.get_by_role("combobox")).to_have_count(0)
+        save = box.get_by_role("button", name=re.compile("^Save the open sides"))
+        await expect(save).to_have_count(0)
+        await expect(box.get_by_role("button", name=re.compile(r"skirt-"))).to_have_count(0)
+        await box.screenshot(path=f"{SHOTS}/open-sides-cover-page-1440.png")
+        await box.get_by_test_id("open-sides-desk").click()
+        await expect(vera).to_have_url(re.compile(rf"#/work/desk/{MODEL}$"))
+        await expect(vera.get_by_test_id("desk-zip")).to_be_visible(timeout=SLOW)
         assert await status(vera) == "approved" and hashes() == before
-        await group.get_by_role("button", name="Remove group rattan").click()
-        await expect(group.locator(".zip-group-chip")).to_have_text(["aspen×"], timeout=SLOW)
-        assert await status(vera) == "approved" and hashes() == before
-        assert not [u for u in jobs if re.search(EXPORTS, u)], jobs  # no export, no sides saved
+        assert not jobs, jobs  # nothing written from the cover page
 
         await browser.close()
         assert not errors, errors

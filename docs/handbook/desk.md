@@ -311,9 +311,16 @@ An arrangement (furniture placed together under one cover, see
 
 ## Zip set group on the card (ADR-169)
 
-A cover with open sides (removable side panels, `features.connect_sides`; see
-[arrangements.md](arrangements.md)) has a **Zip set** panel on its card's **Check** tab: its open
-sides (read-only, e.g. "skirt-left, skirt-front-2") and its **Zip-set groups**. A cover may be in
+The card is where a cover's open sides are chosen (removable side panels zipped in,
+`features.connect_sides`; Desk-first, 7 Dec 2026; see [arrangements.md](arrangements.md)). A
+cover with open sides, or a flattened cover with at least one wall that can open, has a **Zip
+set** panel on its card's **Check** tab: the cover from above with its walls laid open round it
+(click a wall to let it open, a grey piece to read why it cannot; **Save & export** makes the
+cover again, the panel follows the export until it is done and the card reloads, also while
+you look at other cards; the new cut waits for approval like any change; an export that failed
+or was interrupted shows **Retry export**, which runs it again with the saved sides) and its
+**Zip-set groups**. Viewers see it read-only; the
+workshop sees which sides open and the groups. A cover may be in
 several groups (one product sold under several names, e.g. Aspen, Kota and Portofino): each group
 is a chip with a **×** to remove it, and **Add group…** lists every other group a cover already
 uses (with how many covers) and **New group…** to type a new name (made lower case, spaces become

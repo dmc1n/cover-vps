@@ -119,14 +119,14 @@ the workshop (revision to cut, files) and the open questions about this cover (A
   takes a model's own value away again. Company defaults stay in `config/defaults.yaml`
   ([parameters.md](parameters.md)).
   Above them, **Open sides** (zip sets, ADR-169): the cover from above with its walls laid
-  open round it; click the walls that open (only walls with their hem at the bottom can be
-  clicked; grey pieces say why not; the same walls as tick boxes under **List**), choose a **Group** in the dropdown when only covers of one family
-  may be zipped together (one already used, or **New group…** to type one, e.g. aspen), and press
-  **Save & export**. Only the group changed: the button says **Save**, nothing is exported and an
-  approval stays (the group can also be set on the Desk card, [desk.md](desk.md#zip-set-group-on-the-card-adr-169)). Each ticked wall becomes a
-  removable panel zipped in up both sides and over the top; the cover is exported again, and an
-  approved cover goes back to waiting at the Desk because its cut changed. Editors and admins
-  only; viewers see the choice. More in [arrangements.md](arrangements.md#zip-sets-covers-zipped-together-adr-169).
+  open round it, read-only here: the open sides and zip-set groups are chosen on the cover's
+  Desk card (**Change at the Desk**, Check → Zip set; Desk-first, 7 Dec 2026). There an editor
+  clicks the walls that open (only walls with their hem at the bottom; grey pieces say why not;
+  the same walls as tick boxes under **List**) and presses **Save & export**; the groups save
+  at once without an export ([desk.md](desk.md#zip-set-group-on-the-card-adr-169)). Each chosen
+  wall becomes a removable panel zipped in up both sides and over the top; the cover is
+  exported again, and an approved cover goes back to waiting because its cut changed. More in
+  [arrangements.md](arrangements.md#zip-sets-covers-zipped-together-adr-169).
 - **Compare:**
   - **Your drawing:** your drawing beside the calculated cover, with the sizes from your
     drawing next to the calculated ones ([learning.md](learning.md));
