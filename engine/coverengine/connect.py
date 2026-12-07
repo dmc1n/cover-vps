@@ -14,8 +14,10 @@ This module:
   and its neighbours' mating edges), and why a named piece cannot open;
 - `opening`: one open side as finished.json's `openings` list keeps it (its zipper run, its
   flat profile seen from outside, its hem line in plan for snapping);
-- `group_of`: a cover's zip-set group, read live from its cover.json (never baked into an
-  export, so setting it changes no file but cover.json and no Desk approval reopens);
+- `groups_of`: a cover's zip-set groups, read live from its cover.json (top-level `zip_groups`,
+  else the legacy `features.connect_group`; never baked into an export, so setting them changes
+  no file but cover.json and no Desk approval reopens); `groups_compatible`: pairwise, shared
+  group or either without one;
 - `zipper_marks`: the pen marks on a zipper edge and on the removable panel;
 - `matches` and `connector`: whether two open sides take one double zipper (the same zipper
   run and the same profile, mirrored as they face each other, within `connect.match_mm`), and
@@ -24,7 +26,9 @@ This module:
 
 from __future__ import annotations
 
+import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -56,16 +60,90 @@ def open_names(params: EffectiveParams) -> list[str]:
     return list(dict.fromkeys(s.strip() for s in raw.split(",") if s.strip()))
 
 
-def group_of(model_dir: Path) -> str:
-    """A cover's zip-set group (`features.connect_group`), read live from its effective
-    parameters: "" when it has none or its cover.json cannot be read. `matches` compares the
-    `group` its callers put on each opening from here, never one baked into finished.json."""
-    from coverengine.params.registry import resolve_model
+GROUPS_KEY = "zip_groups"  # cover.json's top-level list of zip-set groups (canonical)
+GROUPS_MAX = 20  # param-ok: a list's limit, the field's size
+GROUP_CHARS = 40  # param-ok: a name's length, the field's limit
+_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
+
+def group_slug(raw: Any) -> str:
+    """A group as typed made a lower-case slug ("Aspen Lounge" -> "aspen-lounge"); "" for
+    none. A ValueError for anything but letters, digits, spaces, dashes and underscores (a
+    slash too: "Aspen/Kota" is two groups, given as two)."""
+    s = re.sub(r"[\s_]+", "-", ("" if raw is None else str(raw)).strip().lower()).strip("-")
+    if s and not _SLUG.match(s):
+        raise ValueError(f"a group is letters, digits and dashes: {raw!r}")
+    return s[:GROUP_CHARS].rstrip("-")
+
+
+def normalize_groups(raw: list[Any]) -> list[str]:
+    """A list of groups as typed: slugs, in their order, without repeats or empties; a
+    ValueError for a bad name or more than `GROUPS_MAX`."""
+    if not isinstance(raw, list):
+        raise ValueError("zip-set groups are a list")
+    out = list(dict.fromkeys(g for g in (group_slug(x) for x in raw) if g))
+    if len(out) > GROUPS_MAX:
+        raise ValueError(f"at most {GROUPS_MAX} zip-set groups, not {len(out)}")
+    return out
+
+
+def groups_in_doc(doc: dict[str, Any]) -> list[str]:
+    """A cover.json's zip-set groups: its `zip_groups` list when it has the key (an empty list
+    too: none, the legacy scalar ignored), else the legacy `parameters.features.connect_group`
+    as a list of one (or none). A bad stored name is skipped, never fatal."""
+    if GROUPS_KEY in doc:
+        raw = doc[GROUPS_KEY] if isinstance(doc[GROUPS_KEY], list) else []
+        out: list[str] = []
+        for g in raw:
+            try:
+                s = group_slug(g)
+            except ValueError:
+                continue
+            if s and s not in out:
+                out.append(s)
+        return out[:GROUPS_MAX]
+    params = doc.get("parameters")
+    feats = params.get("features") if isinstance(params, dict) else None
+    legacy = feats.get("connect_group") if isinstance(feats, dict) else None
     try:
-        return str(resolve_model(model_dir)["features.connect_group"] or "").strip().lower()
-    except (OSError, ValueError, KeyError):  # a ParamError is a ValueError
-        return ""
+        g = group_slug(legacy or "")
+    except ValueError:
+        return []
+    return [g] if g else []
+
+
+def groups_of(model_dir: Path) -> list[str]:
+    """A cover's zip-set groups, read live from its cover.json (`groups_in_doc`): [] when it
+    has none or its cover.json cannot be read. `matches` compares the `groups` its callers put
+    on each opening from here, never ones baked into finished.json."""
+    try:
+        doc = json.loads((model_dir / "cover.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return groups_in_doc(doc) if isinstance(doc, dict) else []
+
+
+def group_of(model_dir: Path) -> str:
+    """A cover's first zip-set group ("" for none): for callers that know one group only."""
+    gs = groups_of(model_dir)
+    return gs[0] if gs else ""
+
+
+def groups_compatible(a: list[str], b: list[str]) -> tuple[bool, str]:
+    """Two covers' zip-set groups, pairwise (never transitive): a cover without a group goes
+    with any (the legacy wildcard); two with groups go together when they share one. The
+    physical checks (zipper run, hem, profile) still decide."""
+    if not a or not b or set(a) & set(b):
+        return True, ""
+    return False, f"groups {'/'.join(a)} and {'/'.join(b)} differ"
+
+
+def _opening_groups(o: dict[str, Any]) -> list[str]:
+    gs = o.get("groups")
+    if isinstance(gs, list):
+        return [str(g) for g in gs if g]
+    g = str(o.get("group") or "")
+    return [g] if g else []
 
 
 def _edge_indices(n: int, rng: list[int]) -> list[int]:
@@ -285,9 +363,9 @@ def matches(a: dict[str, Any], b: dict[str, Any], params: EffectiveParams,
     double zipper: zipper runs within `connect.match_mm`, hem lengths too, and a's profile on
     b's mirrored (face to face, b's left is a's right) within it. The reason when not."""
     tol = _p(params, "connect.match_mm")
-    ga, gb = str(a.get("group") or ""), str(b.get("group") or "")
-    if ga and gb and ga != gb:
-        return False, f"groups {ga} and {gb} differ"
+    ok, why = groups_compatible(_opening_groups(a), _opening_groups(b))
+    if not ok:
+        return False, why
     d_run = abs(float(a["length_mm"]) - float(b["length_mm"]))
     if d_run > tol:
         return False, (f"zipper runs {float(a['length_mm']):.0f} and {float(b['length_mm']):.0f}"
@@ -490,9 +568,6 @@ def picture(model_dir: Any, panels: list[dict[str, Any]],
             params: EffectiveParams) -> dict[str, dict[str, Any]]:  # fmt: skip
     """`laid_open` for a model folder, from its 3D pieces (`panels.npz`, labelled in the order
     of panels.json); {} without them. A wall is a piece with one hem edge (pattern.json)."""
-    import json
-    from pathlib import Path
-
     d = Path(model_dir)
     npz, pj = d / "panels.npz", d / "panels.json"
     if not npz.is_file():

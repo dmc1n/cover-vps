@@ -258,8 +258,10 @@ features:                        # per-cover defaults, overridden per model
                                  # panel zipped in up both verticals and over the top (the hem runs on); its
                                  # neighbours' mating edges carry the same zipper half on every open side, so
                                  # any open side zips to any other with a double zipper. Empty: none (default)
-  connect_group: ""              # zip sets: only covers of the same group are offered together (e.g. aspen);
-                                 # empty: the cover's own id
+  connect_group: ""              # zip sets, LEGACY (read only): a cover's single zip-set group. Groups now live in
+                                 # cover.json's top-level zip_groups list (several per cover, e.g. aspen, kota),
+                                 # which wins even when empty; this is read only when that key is absent, and the
+                                 # next group save drops it (docs/plans/zip-sets.md). Empty: no group, goes with any
 
 fabric:
   profile: coverlast             # testdata/fabrics/<profile>.json (the owner's fabric, 2026-10-02:

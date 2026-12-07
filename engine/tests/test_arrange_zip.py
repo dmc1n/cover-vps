@@ -219,3 +219,29 @@ def test_the_zip_set_group_is_read_live_from_cover_json(models: Path) -> None:
     (models / "box-y" / "cover.json").unlink()  # no group: matches any
     [c] = ar.zip_connections(models, [a, b], P)["connections"]
     assert "connector" in c
+
+
+def test_a_cover_in_several_zip_set_groups_zips_to_any_cover_sharing_one(models: Path) -> None:
+    """Multi-family (7 Dec 2026): one product sold as Aspen/Kota/Portofino is in three groups;
+    it zips to a cover of any of them; the list wins over the legacy scalar, even empty."""
+    write_model(models, "box-y")
+    a = ar.Member("box-z")
+    b = ar.zip_snap(models, [a, ar.Member("box-y", W + 150, 0)], 1, P)
+
+    def cover(model_id: str, doc: dict[str, Any]) -> None:
+        (models / model_id / "cover.json").write_text(json.dumps({"format_version": 1, **doc}))
+
+    legacy = {"parameters": {"features": {"connect_group": "kota"}}}
+    cover("box-z", {"zip_groups": ["aspen", "kota", "portofino"]})
+    cover("box-y", legacy)  # an old cover: its one group still reads
+    ops = ar.openings_of(models, "box-z")
+    assert {tuple(o["groups"]) for o in ops} == {("aspen", "kota", "portofino")}
+    assert {o["group"] for o in ops} == {"aspen"}  # the first, for old readers
+    [c] = ar.zip_connections(models, [a, b], P)["connections"]
+    assert "connector" in c
+    cover("box-y", {"zip_groups": ["teak"], **legacy})
+    [c] = ar.zip_connections(models, [a, b], P)["connections"]
+    assert "groups aspen/kota/portofino and teak differ" in c["refused"]
+    cover("box-y", {"zip_groups": [], **legacy})
+    [c] = ar.zip_connections(models, [a, b], P)["connections"]
+    assert "connector" in c  # an empty list: no group (the legacy scalar is not read)

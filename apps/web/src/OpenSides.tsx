@@ -2,14 +2,21 @@
 // in up both verticals and over the top, so the cover can be zipped to another one by a double
 // zipper. Editors and admins choose them (features.connect_sides in cover.json); saving exports
 // the cover again, and a Desk-approved cover goes back to waiting as for any change of its cut.
-// The zip-set group is a dropdown (ZipGroup.tsx, as on the Desk card): the group alone is saved
-// without an export, and an approval stays.
+// The zip-set groups are chips with "Add group…" (ZipGroup.tsx, as on the Desk card): every
+// change saves the whole list at once without an export, and an approval stays.
 // The picture: the cover from above with its walls laid open round it, as a box opened flat
 // (`connect.picture`); a wall that can open is clicked (or Enter/Space) to choose it.
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { Job } from "./api";
 import { Heading } from "./icons";
-import { useZipGroups, ZipGroupSelect } from "./ZipGroup";
+import {
+  bumpGroups,
+  groupsSavedSince,
+  withLoaded,
+  withSavedSides,
+  type GroupsRev,
+} from "./openSidesState";
+import { groupsOf, ZipGroupsField } from "./ZipGroup";
 
 type Pt = [number, number];
 interface Plan {
@@ -32,7 +39,8 @@ interface Opening {
 }
 interface OpenSidesDoc {
   sides: string[];
-  group: string;
+  groups?: string[];
+  group?: string; // deprecated: the first of groups
   zipper: string;
   pieces: Piece[];
   openings: Opening[];
@@ -50,24 +58,29 @@ export function OpenSides({
 }) {
   const [doc, setDoc] = useState<OpenSidesDoc | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
-  const [group, setGroup] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState("");
-  const [saved, setSaved] = useState(0);
-  const groups = useZipGroups(saved);
+
+  // bumped by every group save: a load sent before one keeps the saved groups
+  // (openSidesState.ts)
+  const groupsRev = useRef<GroupsRev>({ id: "", n: 0 });
 
   useEffect(() => {
+    let current = true; // a newer load (another cover, a new stamp) wins over a late one
+    const started = groupsRev.current;
     fetch(`/api/models/${id}/open-sides`)
       .then(async (r) => (r.ok ? ((await r.json()) as OpenSidesDoc) : null))
       .then((d) => {
-        setDoc(d);
-        if (d) {
-          setChosen(d.sides);
-          setGroup(d.group);
-        }
+        if (!current) return;
+        const since = groupsSavedSince(started, groupsRev.current, id);
+        setDoc((now) => withLoaded(now, d, since));
+        if (d) setChosen(d.sides);
       })
-      .catch(() => setDoc(null));
+      .catch(() => current && setDoc(null));
+    return () => {
+      current = false;
+    };
   }, [id, stamp]);
 
   if (!doc) return null; // not flattened yet: nothing to open
@@ -77,21 +90,21 @@ export function OpenSides({
   const same = (a: string[], b: string[]) =>
     [...a].sort().join(",") === [...b].sort().join(",");
   const sidesChanged = !same(chosen, doc.sides);
-  const changed = sidesChanged || group !== doc.group;
   const save = async () => {
     setBusy(true);
     setMsg("");
     try {
+      // the sides alone: the groups save themselves (ZipGroupsField)
       const r = await fetch(`/api/models/${id}/open-sides`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sides: chosen, group, run: true }),
+        body: JSON.stringify({ sides: chosen, run: true }),
       });
       const out = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(out.detail ?? `${r.status}`);
-      setDoc({ ...doc, sides: out.sides, group: out.group });
-      setGroup(out.group);
-      setSaved((n) => n + 1);
+      // the sides alone, on the state as it is now: the groups are the field's (saved on their
+      // own, maybe while this save ran), never this answer's (openSidesState.ts)
+      setDoc((d) => (d ? withSavedSides(d, out) : d));
       if (out.job) onJob(out.job as Job);
     } catch (e) {
       setMsg(String((e as Error).message ?? e));
@@ -125,8 +138,9 @@ export function OpenSides({
             and over the top ({doc.zipper}); the hem runs on. Covers with open
             sides zip together in a zip set (Arrangements) by a double zipper.
             Saving new sides exports the cover again; an approved cover goes
-            back to the Desk. The group (only covers of one group are zipped
-            together) is saved alone without an export, here or on the Desk
+            back to the Desk. The zip-set groups (covers are zipped together
+            when they share a group, or when either has none; a cover may be
+            in several) save at once without an export, here or on the Desk
             card. The picture shows the cover from above with its walls laid
             open round it: click a wall to let it open (it turns blue, the
             dashed line is its zipper); a grey piece cannot open, click it to
@@ -186,31 +200,31 @@ export function OpenSides({
           })}
         </ul>
       </details>
-      <div className="row">
-        <label>
-          Group{" "}
-          <ZipGroupSelect
-            value={group}
-            groups={groups}
-            disabled={!doc.can_edit || busy}
-            onChange={setGroup}
-          />
-        </label>
-        {doc.can_edit && (
+      <div className="row open-sides-groups">
+        <span id={`zip-groups-${id}-label`}>Zip-set groups</span>{" "}
+        <ZipGroupsField
+          id={`zip-groups-${id}`}
+          modelId={id}
+          value={groupsOf(doc)}
+          canSet={doc.can_edit}
+          onSaved={(g) => {
+            groupsRev.current = bumpGroups(groupsRev.current, id);
+            setDoc((d) => (d ? { ...d, groups: g, group: g[0] ?? "" } : d));
+          }}
+        />
+      </div>
+      {doc.can_edit && (
+        <div className="row">
           <button
             className="primary"
-            disabled={!changed || busy}
-            aria-label={
-              sidesChanged
-                ? "Save the open sides and export the cover again"
-                : "Save the open sides' group (no export: an approval stays)"
-            }
+            disabled={!sidesChanged || busy}
+            aria-label="Save the open sides and export the cover again"
             onClick={() => void save()}
           >
-            {busy ? "Saving…" : sidesChanged ? "Save & export" : "Save"}
+            {busy ? "Saving…" : "Save & export"}
           </button>
-        )}
-      </div>
+        </div>
+      )}
       {msg && <p className="error">{msg}</p>}
     </section>
   );

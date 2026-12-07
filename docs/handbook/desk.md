@@ -313,22 +313,27 @@ An arrangement (furniture placed together under one cover, see
 
 A cover with open sides (removable side panels, `features.connect_sides`; see
 [arrangements.md](arrangements.md)) has a **Zip set** panel on its card's **Check** tab: its open
-sides (read-only, e.g. "skirt-left, skirt-front-2") and its **Group** as a dropdown: **— none —**,
-every group a cover already uses (with how many covers), and **New group…** to type a new name
-(made lower case, spaces become dashes: "Aspen Lounge" → aspen-lounge). Only covers of the same
-group, or one without a group, are zipped together in a zip set.
+sides (read-only, e.g. "skirt-left, skirt-front-2") and its **Zip-set groups**. A cover may be in
+several groups (one product sold under several names, e.g. Aspen, Kota and Portofino): each group
+is a chip with a **×** to remove it, and **Add group…** lists every other group a cover already
+uses (with how many covers) and **New group…** to type a new name (made lower case, spaces become
+dashes: "Aspen Lounge" → aspen-lounge; a slash is not allowed, add each name as its own group).
+Two covers are zipped together in a zip set when they share a group, or when either has none;
+the zipper and the shape of the sides still decide.
 
-- **Saved at once, nothing exported.** The group lives in cover.json alone and is read live when
+- **Saved at once, nothing exported.** The groups live in cover.json alone and are read live when
   covers are matched; cut.dxf, finished.json and the Desk approval stay as they were. The card's
-  **History** says "zip set group: aspen (was none)" and who set it.
+  **History** says "zip set group: aspen, kota (was aspen)" and who set it.
 - **Who:** editors, admins and the approvers (Rens, Wout, Rick). Viewers and the workshop see the
-  group but cannot change it.
+  groups but cannot change them.
 
-### Groep van een ritsset kiezen (voor Rens)
+### Groepen van een ritsset kiezen (voor Rens)
 
 1. Open de kaart van een hoes met open zijden. Op **Check** staat het vak **Zip set**: welke
-   zijden open kunnen en de **Group**.
-2. Kies een groep uit de lijst, of **New group…** en typ een naam (bijvoorbeeld *aspen*), dan
-   **OK**. Het is meteen opgeslagen.
-3. De hoes wordt niet opnieuw gemaakt en een goedkeuring blijft staan: alleen de groep verandert.
+   zijden open kunnen en de **Zip-set groups**.
+2. Kies bij **Add group…** een groep uit de lijst, of **New group…** en typ een naam
+   (bijvoorbeeld *aspen*), dan **Add**. Een hoes mag in meer groepen zitten. Met **×** haal je
+   een groep weg. Elke wijziging is meteen opgeslagen.
+3. De hoes wordt niet opnieuw gemaakt en een goedkeuring blijft staan: alleen de groepen
+   veranderen.
 

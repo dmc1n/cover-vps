@@ -155,7 +155,7 @@ interface Card extends Item {
   dxf_ok: boolean;
   arrangement_info?: Arrangement | null;
   /** open sides and the zip-set group (ADR-169); null without open sides */
-  zip?: { sides: string[]; group: string } | null;
+  zip?: { sides: string[]; groups?: string[]; group?: string } | null;
   can_set_group?: boolean;
 }
 /** An arrangement on its card (ADR-115): its members, their places, the cover's plan. */

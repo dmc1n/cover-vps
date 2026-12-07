@@ -1,15 +1,19 @@
-"""Browser check of the zip-set group on the Desk card (ADR-169; Rens, 4 Dec 2026), in Chromium.
+"""Browser check of the zip-set groups on the Desk card (ADR-169; Rens, 4 Dec 2026; several
+groups per cover, 7 Dec 2026), in Chromium.
 
 1. Rens (an editor who approves) approves the cover with open sides at the Desk (by the API),
-   opens its card: the **Zip set** panel on Check shows its open sides and the group as a
-   dropdown: none, every group a cover uses (with counts), New group…. Screenshots of the card
-   at 1440 and on an iPad (1024 px, touch), light and dark.
-2. Rens picks another group: saved at once, the card stays approved, cut.dxf and finished.json
-   are byte for byte the same (read from the scratch data, COVER_E2E_DATA), History says
-   "zip set group". **New group…** with "Teak Lounge" saves teak-lounge; back to the first.
-3. Vic (a viewer) and the workshop login see the group, no dropdown.
-4. Vera on the cover page's Open sides box: the same dropdown; only the group changed, the
-   button says **Save** and no export job starts; the approval holds.
+   opens its card: the **Zip set** panel on Check shows its open sides and **Zip-set groups**:
+   a chip per group (each with a remove button) and an **Add group…** dropdown: every other
+   group a cover uses (with counts), New group…. Screenshots of the card at 1440 and on an
+   iPad (1024 px, touch), light and dark.
+2. Rens adds a second group (the cover is now in two), creates a third with **New group…**
+   ("Teak Lounge" saves teak-lounge) and removes one: each saved at once as the whole list,
+   the card stays approved, cut.dxf, finished.json and pattern.json are byte for byte the same
+   (read from the scratch data, COVER_E2E_DATA), no export job starts, History says
+   "zip set group". Then back to the first group alone.
+3. Vic (a viewer) and the workshop login see the chips, no remove buttons, no dropdown.
+4. Vera on the cover page's Open sides box: the same picker saves at once; no export job
+   starts, **Save & export** stays disabled (the sides did not change); the approval holds.
 
 Run against a running studio with a scratch data copy (never the live data) holding a cover with
 open sides and a Desk card (drawing-s46, its group aspen; a second cover in another group), the
@@ -40,6 +44,7 @@ DATA = Path(os.environ.get("COVER_E2E_DATA", "/repo/out/zip-group/e2e-data"))
 PASSWORD = os.environ.get("COVER_E2E_PASSWORD", "browser-test-password")
 SHOTS = os.environ.get("COVER_E2E_SHOTS", "/shots")
 SLOW = 60_000
+EXPORTS = r"/api/jobs|/export|/open-sides|/zip-group$"  # what a groups-only save never calls
 
 
 async def login(page: Page, user: str) -> None:
@@ -84,40 +89,56 @@ async def main() -> None:
             assert r.ok, await r.text()
         assert await status(rens) == "approved"
         before = hashes()
+        writes: list[str] = []  # every changing request: the groups' PUT only, never an export
+        rens.on("request", lambda q: writes.append(f"{q.method} {q.url}")
+                if q.method != "GET" else None)  # fmt: skip
         await rens.goto(f"{URL}/#/work/desk/{MODEL}")
         panel = rens.get_by_test_id("desk-zip")
         await expect(panel).to_be_visible(timeout=SLOW)
         await expect(panel).to_contain_text("skirt-left, skirt-front-2")
-        pick = panel.get_by_role("combobox", name="Zip set group")
-        await expect(pick).to_have_value("aspen")
-        options = [o.strip() for o in await pick.locator("option").all_inner_texts()]
-        assert options == ["— none —", "aspen (1)", "rattan (1)", "New group…"], options
+        picker = panel.get_by_role("group", name="Zip-set groups")
+        await expect(picker).to_contain_text("aspen")
+        add = picker.get_by_role("combobox", name="Add a zip-set group")
+        options = [o.strip() for o in await add.locator("option").all_inner_texts()]
+        assert options == ["Add group…", "rattan (1)", "New group…"], options
         await panel.get_by_role("button", name="About the zip set").click()
         await expect(rens.get_by_text("does not change the cutting file")).to_be_visible()
         await rens.keyboard.press("Escape")
+        said = panel.get_by_role("status")
 
-        # 2. another group: saved at once, nothing exported, the approval holds
-        await pick.select_option("rattan")
-        await expect(panel.get_by_role("status")).to_have_text("Group rattan saved", timeout=SLOW)
-        await expect(pick).to_have_value("rattan")
+        async def chips() -> list[str]:
+            return [str(await c.get_attribute("data-group"))
+                    for c in await picker.locator(".zip-group-chip").all()]  # fmt: skip
+
+        # 2. a second group added: the cover is in both; saved at once, nothing exported
+        await add.select_option("rattan")
+        await expect(said).to_have_text("Groups saved: aspen, rattan", timeout=SLOW)
+        assert await chips() == ["aspen", "rattan"]
         assert await status(rens) == "approved"
         assert hashes() == before, "the cut changed"
-        await pick.select_option(label="New group…")
-        name = panel.get_by_role("textbox", name="New zip set group")
+        # a new group, typed
+        await add.select_option(label="New group…")
+        name = picker.get_by_role("textbox", name="New zip set group")
         await name.fill("Teak Lounge")
-        await panel.get_by_role("button", name="Use this new group").click()
-        await expect(panel.get_by_role("status")).to_have_text("Group teak-lounge saved")
-        await expect(pick).to_have_value("teak-lounge")
-        # aspen had this cover alone: it left the list; typed again, it is back
-        assert "aspen" not in await pick.locator("option").all_inner_texts()
-        await pick.select_option(label="New group…")
-        await name.fill("aspen")
-        await name.press("Enter")
-        await expect(panel.get_by_role("status")).to_have_text("Group aspen saved")
+        await picker.get_by_role("button", name="Add this new group").click()
+        await expect(said).to_have_text("Groups saved: aspen, rattan, teak-lounge")
+        assert await chips() == ["aspen", "rattan", "teak-lounge"]
+        # one removed: the others stay
+        await picker.get_by_role("button", name="Remove group rattan").click()
+        await expect(said).to_have_text("Groups saved: aspen, teak-lounge")
+        assert await chips() == ["aspen", "teak-lounge"]
+        await rens.screenshot(path=f"{SHOTS}/desk-zip-two-groups.png")
+        await picker.get_by_role("button", name="Remove group teak-lounge").click()
+        await expect(said).to_have_text("Groups saved: aspen")
         assert await status(rens) == "approved" and hashes() == before
+        assert not [w for w in writes if re.search(EXPORTS, w)], writes
+        assert [w for w in writes if "/zip-groups" in w], writes
         await rens.goto(f"{URL}/#/work/desk/{MODEL}/history")
-        await expect(rens.locator(".d-timeline")).to_contain_text("zip set group", timeout=SLOW)
-        await expect(rens.locator(".d-timeline")).to_contain_text("aspen (was teak-lounge)")
+        timeline = rens.locator(".d-timeline")
+        await expect(timeline).to_contain_text("zip set group", timeout=SLOW)
+        removed = "aspen, teak-lounge (was aspen, rattan, teak-lounge)"
+        await expect(timeline).to_contain_text(removed)
+        await expect(timeline).to_contain_text("aspen (was aspen, teak-lounge)")
 
         # screenshots: 1440 and an iPad (1024, touch), light and dark
         for width, touch in ((1440, False), (1024, True)):
@@ -125,7 +146,7 @@ async def main() -> None:
                 ctx, look = await as_user("rens", width, scheme, touch)
                 await look.goto(f"{URL}/#/work/desk/{MODEL}")
                 lp = look.get_by_test_id("desk-zip")
-                await expect(lp.get_by_role("combobox")).to_have_value("aspen", timeout=SLOW)
+                await expect(lp.locator(".zip-group-chip")).to_have_text(["aspen×"], timeout=SLOW)
                 await lp.scroll_into_view_if_needed()
                 tag = f"desk-zip-{width}-{scheme}"
                 await lp.screenshot(path=f"{SHOTS}/{tag}-panel.png")
@@ -133,40 +154,39 @@ async def main() -> None:
                 print("shot", tag)
                 await ctx.close()
 
-        # 3. a viewer and the workshop: the group, no dropdown
+        # 3. a viewer and the workshop: the chips, no remove button, no dropdown
         for user in ("vic", "bench"):
             ctx, other = await as_user(user)
             await other.goto(f"{URL}/#/work/desk/{MODEL}")
             op = other.get_by_test_id("desk-zip")
-            await expect(op).to_contain_text("aspen", timeout=SLOW)
+            await expect(op.locator(".zip-group-chip")).to_have_text(["aspen"], timeout=SLOW)
             await expect(op.get_by_role("combobox")).to_have_count(0)
+            remove = op.get_by_role("button", name=re.compile("^Remove group"))
+            await expect(remove).to_have_count(0)
             await ctx.close()
 
-        # 4. the cover page: the group alone saves without an export
+        # 4. the cover page: the groups save at once, without an export
         _, vera = await as_user("vera")
+        jobs: list[str] = []
+        vera.on("request", lambda q: jobs.append(f"{q.method} {q.url}")
+                if q.method != "GET" else None)  # fmt: skip
         await vera.goto(f"{URL}/#/model/{MODEL}/adjust")
         box = vera.get_by_test_id("open-sides")
         await expect(box).to_be_visible(timeout=SLOW)
-        group = box.get_by_role("combobox", name="Zip set group")
-        await expect(group).to_have_value("aspen")
-        await group.select_option("rattan")
-        save = box.get_by_role("button", name=re.compile("Save the open sides' group"))
-        await expect(save).to_have_text("Save")
-        jobs: list[str] = []
-        vera.on("request", lambda q: jobs.append(q.url) if "/api/jobs" in q.url else None)
-        await save.click()
-        await expect(save).to_have_text("Save", timeout=SLOW)  # not "Saving…"
+        group = box.get_by_role("group", name="Zip-set groups")
+        await expect(group.locator(".zip-group-chip")).to_have_text(["aspen×"])
+        save = box.get_by_role("button", name="Save the open sides and export the cover again")
         await expect(save).to_be_disabled()
-        await expect(group.locator("option", has_text="rattan (2)")).to_have_count(1)
-        await box.screenshot(path=f"{SHOTS}/open-sides-group-1440.png")
+        await group.get_by_role("combobox", name="Add a zip-set group").select_option("rattan")
+        said = box.get_by_role("status").filter(has_text="Groups saved")
+        await expect(said).to_have_text("Groups saved: aspen, rattan", timeout=SLOW)
+        await expect(save).to_be_disabled()  # the sides did not change: nothing to export
+        await box.screenshot(path=f"{SHOTS}/open-sides-groups-1440.png")
         assert await status(vera) == "approved" and hashes() == before
-        await group.select_option(label="New group…")  # aspen left the list with this cover
-        await box.get_by_role("textbox", name="New zip set group").fill("aspen")
-        await box.get_by_role("button", name="Use this new group").click()
-        await expect(group).to_have_value("aspen")
-        await save.click()
-        await expect(save).to_be_disabled(timeout=SLOW)
-        assert not [u for u in jobs if re.search(r"/api/jobs/[a-z0-9]+$", u)], jobs
+        await group.get_by_role("button", name="Remove group rattan").click()
+        await expect(group.locator(".zip-group-chip")).to_have_text(["aspen×"], timeout=SLOW)
+        assert await status(vera) == "approved" and hashes() == before
+        assert not [u for u in jobs if re.search(EXPORTS, u)], jobs  # no export, no sides saved
 
         await browser.close()
         assert not errors, errors

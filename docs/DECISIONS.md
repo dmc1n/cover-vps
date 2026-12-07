@@ -6485,3 +6485,46 @@ double zipper = € 1,995.85 B2C. The vent on each end wall stays on the removab
   arrangement.json keeps the connections computed when it was saved; the Arrangements page makes
   them again from the live groups (POST /api/arrangements/zip) and a save stores those.
   Browser check: `apps/web/e2e/zip_group.py`.
+
+- Several zip-set groups per cover (7 Dec 2026). The family list (prices/incoming/families.xlsx)
+  names one product under several commercial names, slash separated ("Aspen/Kota/Portofino"),
+  and the single dropdown replaced the old value, so a cover could zip only within one name.
+  Canonical now: cover.json's **top-level `zip_groups`**, an ordered list of normalized slugs
+  without repeats, at most `connect.GROUPS_MAX` (20); a slash in a name is refused (two groups are
+  given as two). Top level, not under `parameters`: it is no engine parameter (no layer, preset
+  or `--set` sets it, no step's stamp reads it), which keeps a group save out of every export.
+  Compatibility: the legacy scalar `parameters.features.connect_group` stays readable
+  (`connect.groups_in_doc`) while a cover.json has no `zip_groups` key; the key wins even when
+  it is an empty list. No eager migration of live data: a group save writes `zip_groups` and
+  drops the scalar in the same atomic write, never both (no dual write). Unlike before, the
+  legacy value is read from cover.json alone, not the effective parameters: no preset or default
+  sets it. API: PUT /api/models/<id>/zip-groups {groups: [...]} replaces the whole list (add,
+  remove, clear: [] is kept as an explicit empty list); GET /api/zip-groups counts canonical and
+  legacy covers alike; GET open-sides and the Desk card's `zip` give `groups` and, for old
+  clients, `group` (the first, "" for none). The deprecated PUT /zip-group still replaces a
+  cover's one group but answers 409 on a cover with more than one, so an old client never
+  collapses a list; open-sides takes `groups` or the deprecated `group` (both: 400), and an old
+  client's `group` equal to the cover's first group is no change (its sides-only saves keep
+  working); another single group on a multi-group cover is the same 409. Matching is pairwise
+  (`connect.groups_compatible`): two covers with groups go together when their sets intersect;
+  a cover without a group goes with any (the legacy wildcard); never transitive (aspen goes with
+  aspen+teak and that with teak, yet aspen never with teak); the zipper run, hem and profile
+  checks still decide. UI: **Zip-set groups** on the Desk card and the cover page's Open sides
+  box is a chip per group with a remove button and an **Add group…** dropdown (every other group
+  in use, New group…); every change saves the full list at once, exports nothing and keeps the
+  approval; viewers and the workshop see the chips alone. Open sides' **Save & export** is for
+  the sides only. Considered: a group registry of its own (a table of families with aliases);
+  not yet needed while the families list is the source and a cover names its groups itself.
+  Concurrency (Codex review, 7 Dec 2026): every read-modify-write of cover.json in the API (the
+  model's settings in `Store.save_parameters`, a Desk correction's `_set_params` and its restore
+  when the settings no longer resolve, the open sides and groups, an arrangement's rebuild) runs
+  whole under one in-process lock per cover folder and writes through a temp file of its own
+  (`coverapi/cover_file.py`, standard library only, so no import cycle); a parameter save keeps
+  `zip_groups` and a group save the parameters. Lock order: the cover's lock before the Desk's.
+  A write answers with the groups that very write left, not a later save's. The Open sides box
+  counts its group saves: a load sent before one keeps the saved groups
+  (`apps/web/src/openSidesState.ts`). Not covered: a second process (the CLI, scripts) writing
+  the same cover.json at the same moment; a file lock is the better alternative if that happens.
+  Tests: `engine/tests/test_connect.py`, `test_arrange_zip.py`, `apps/api/tests/test_zip_sets.py`,
+  `test_open_sides_state.py`; browser: `apps/web/e2e/zip_group.py`; details in
+  docs/plans/zip-sets.md.
