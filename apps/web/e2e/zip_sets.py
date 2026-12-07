@@ -1,12 +1,15 @@
 """Browser check of zip sets (ADR-169), in Chromium.
 
-1. Vera (an editor) opens the cover's Adjust tab: **Open sides** shows the cover from above
-   with its walls laid open round it; skirt-left (staged open) is blue with its zipper; a click
-   on the grey top says why it cannot open; a click (Enter, Space) on the back wall opens it and
-   sews it in again; the folded List follows the picture. Screenshots of the box with skirt-left
+1. Vera (an editor) opens the cover's Desk card (Check → Zip set; Desk-first, 7 Dec 2026; the
+   cover page's Adjust tab shows the same box read-only): **Open sides** shows the cover from
+   above with its walls laid open round it; skirt-left (staged open) is blue with its zipper; a
+   click on the grey top says why it cannot open; a click (Enter, Space) on the back wall opens
+   it and sews it in again; the folded List follows the picture. Screenshots of the box
+   with skirt-left
    chosen at 1440 and 820 px, light and dark.
-2. Vic (a viewer) sees the same picture: no wall is a button, a click changes nothing, every
-   control disabled and no Save.
+2. Vic (a viewer) sees the same picture on the card and the cover page: no wall is a button, a
+   click changes nothing, every control disabled and no Save. The cover page is read-only for
+   Vera too, with **Change at the Desk**.
 3. Vera makes a zip set on Arrangements: the cover once, **Zip set**, the cover again: the
    second clicks on against a free open side right after **Add**, no drag; one green connection
    "Double zipper · 247.8 cm". A third added makes two connections (the arc). Dragged far away
@@ -94,10 +97,11 @@ async def main() -> None:
             await login(page, user)
             return ctx, page
 
-        # 1. the cover's open sides: the picture, a wall clicked to open and to sew in again
+        # 1. the cover's open sides on its Desk card (Desk-first, 7 Dec 2026): the picture, a
+        #    wall clicked to open and to sew in again
         _, page = await as_user("vera")
-        await page.goto(f"{URL}/#/model/{MODEL}/adjust")
-        box = page.get_by_test_id("open-sides")
+        await page.goto(f"{URL}/#/work/desk/{MODEL}")
+        box = page.get_by_test_id("desk-zip").get_by_test_id("open-sides")
         await expect(box).to_be_visible(timeout=SLOW)
         pic = box.get_by_test_id("open-sides-pic")
         await expect(pic).to_be_visible(timeout=SLOW)
@@ -148,8 +152,8 @@ async def main() -> None:
                 look = await ctx.new_page()
                 look.on("pageerror", lambda e: errors.append(str(e)))
                 await login(look, "vera")
-                await look.goto(f"{URL}/#/model/{MODEL}/adjust")
-                lbox = look.get_by_test_id("open-sides")
+                await look.goto(f"{URL}/#/work/desk/{MODEL}")
+                lbox = look.get_by_test_id("desk-zip").get_by_test_id("open-sides")
                 await expect(lbox.get_by_test_id("open-side-skirt-left")).to_have_attribute(
                     "aria-pressed", "true", timeout=SLOW
                 )
@@ -158,22 +162,31 @@ async def main() -> None:
                 print("shot", f"open-sides-{width}-{scheme}")
                 await ctx.close()
 
-        # 2. a viewer: the same picture, nothing to click
+        # 2. a viewer, on the Desk card and on the cover page: the same picture, nothing to
+        #    click; the cover page is read-only for everyone, with a link to the Desk card
         _, vic = await as_user("vic")
-        await vic.goto(f"{URL}/#/model/{MODEL}/adjust")
-        vbox = vic.get_by_test_id("open-sides")
-        await expect(vbox).to_be_visible(timeout=SLOW)
-        await expect(vbox.get_by_test_id("open-sides-pic")).to_be_visible(timeout=SLOW)
-        await expect(vbox.get_by_role("button", name=re.compile(r"skirt-"))).to_have_count(0)
-        vback = vbox.get_by_test_id("open-side-skirt-back")
-        await vback.click()
-        await expect(vback).not_to_have_class(re.compile(r"\bon\b"))
-        await expect(vbox.get_by_test_id("open-side-skirt-left")).to_have_class(
-            re.compile(r"\bon\b")
-        )
-        await vbox.locator(".open-sides-more summary").click()
-        await expect(vbox.get_by_role("checkbox").first).to_be_disabled()
-        await expect(vbox.get_by_role("button", name="Save the open sides")).to_have_count(0)
+        for where in (f"#/work/desk/{MODEL}", f"#/model/{MODEL}/adjust"):
+            await vic.goto(f"{URL}/{where}")
+            vbox = vic.get_by_test_id("open-sides")
+            await expect(vbox).to_be_visible(timeout=SLOW)
+            await expect(vbox.get_by_test_id("open-sides-pic")).to_be_visible(timeout=SLOW)
+            await expect(vbox.get_by_role("button", name=re.compile(r"skirt-"))).to_have_count(0)
+            vback = vbox.get_by_test_id("open-side-skirt-back")
+            await vback.click()
+            await expect(vback).not_to_have_class(re.compile(r"\bon\b"))
+            await expect(vbox.get_by_test_id("open-side-skirt-left")).to_have_class(
+                re.compile(r"\bon\b")
+            )
+            await vbox.locator(".open-sides-more summary").click()
+            await expect(vbox.get_by_role("checkbox").first).to_be_disabled()
+            await expect(vbox.get_by_role("button", name="Save the open sides")).to_have_count(0)
+        await expect(vic.get_by_test_id("open-sides-desk")).to_be_visible()  # the cover page
+        # an editor on the cover page: read-only too
+        await page.goto(f"{URL}/#/model/{MODEL}/adjust")
+        cbox = page.get_by_test_id("open-sides")
+        await expect(cbox.get_by_test_id("open-sides-desk")).to_be_visible(timeout=SLOW)
+        await expect(cbox.get_by_role("button", name=re.compile(r"skirt-"))).to_have_count(0)
+        await expect(cbox.get_by_role("button", name="Save the open sides")).to_have_count(0)
 
         # 3. a zip set
         for width in (1440, 820):

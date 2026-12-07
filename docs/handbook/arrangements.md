@@ -64,9 +64,11 @@ a **removable panel**, zipped in up both sides and over the top; the hem runs on
   Every open side carries the same zipper half, so any open side fits any other: left to right,
   right to right with one of the two mirrored, three or more in a row.
 
-**First, give the covers open sides.** On the cover's page, **Adjust → Open sides** shows the
-cover from above with its walls laid open round it, like a box opened flat: the top pieces in
-the middle as you see them from above, every wall folded down outward onto the ground beside
+**First, give the covers open sides.** On the cover's Desk card, **Check → Zip set** (the
+Desk is where a cover is changed; the cover page's **Adjust → Open sides** shows the same
+picture read-only, with **Change at the Desk**). Every flattened cover with a wall that can
+open has the panel, also before any side is chosen. It shows the cover from above with its
+walls laid open round it, like a box opened flat: the top pieces in the middle as you see them from above, every wall folded down outward onto the ground beside
 its own hem, at its true size; the front is at the bottom. Each piece carries its number (P1,
 P2, … as on the cutting file).
 
@@ -83,8 +85,10 @@ already has, or **New group…**): only covers of the same group, or one without
 zipper. The group alone saves without an export, also from the Desk card (Rens, 4 Dec 2026,
 [desk.md](desk.md#zip-set-group-on-the-card-adr-169)); an approval stays.
 
-Then **Save & export** (see [web-app.md](web-app.md)). A viewer sees the picture but cannot
-change it. The cutting file then has, on those walls and on the edges they are
+Then **Save & export**: the panel says the export is queued, running, then done (or failed,
+with why), and the card reloads with the new cut, which waits for approval like any change. A
+chosen wall that can no longer open after a new cut is named in red with why; Save & export
+drops it. A viewer sees the picture but cannot change it; the workshop sees which sides open. The cutting file then has, on those walls and on the edges they are
 zipped to: `connect.zipper_allowance_mm` instead of the seam allowance, "ZIP" in pen along
 every zipper edge, and on the panel "REMOVABLE SIDE PANEL", the zipper's name and a tick at
 both ends of the zipper run. The panel keeps its vent. The cover's cost gets the zipper by the

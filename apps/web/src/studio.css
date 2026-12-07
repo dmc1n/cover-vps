@@ -3884,6 +3884,14 @@ fieldset.card legend {
   margin: 0 0 6px;
   min-height: 1.4em;
 }
+/* chosen on the Desk card (Desk-first, 7 Dec 2026): the cover page links there */
+.open-sides-desk,
+.open-sides-stale {
+  margin: 4px 0 8px;
+}
+.d-open-sides .open-sides-pic {
+  max-height: 360px;
+}
 .open-sides-more summary {
   cursor: pointer;
   color: var(--muted);

@@ -1306,7 +1306,7 @@ def install(app: FastAPI, store: Any) -> None:
     def card(model_id: str, request: Request) -> dict[str, Any]:
         from coverengine.catalogue import revisions
 
-        from coverapi.open_sides import zip_info
+        from coverapi.open_sides import zip_available, zip_info
 
         user = current_user(request)
         d = folder(model_id)
@@ -1343,6 +1343,9 @@ def install(app: FastAPI, store: Any) -> None:
             # a cover with open sides: its sides and zip-set group, the group set here by an
             # editor or approver without an export (ADR-169, Rens, 4 Dec 2026)
             "zip": zip_info(d),
+            # some wall may open: the card offers the Open sides editor before any side is
+            # chosen (Desk-first, 7 Dec 2026); the card alone, never the queue or brief
+            "zip_available": zip_available(d),
             "can_set_group": user.may("edit"),
         }
 

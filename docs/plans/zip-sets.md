@@ -40,7 +40,11 @@ Per model, set in cover.json:
 
 - `features.connect_sides`: the piece names of the side walls that open, for S46
   `"skirt-left,skirt-front-2"`. Empty means none, which is the default, so nothing changes for
-  other covers.
+  other covers. **Chosen on the Desk card** (Desk-first, 7 Dec 2026): the Desk is the canonical
+  editing surface for the open sides and the zip-set groups; the cover page shows them
+  read-only with **Change at the Desk**. A flattened cover with at least one wall that may open
+  (`zip_available` on its card) shows the **Zip set** panel before any side is chosen;
+  **Save & export** writes the sides through PUT open-sides and the card follows the export.
 - Zip-set groups (7 Dec 2026, several per cover): cover.json's top-level `zip_groups`, an
   ordered list of lower-case slugs without repeats, at most 20, for example
   `["aspen", "kota", "portofino"]` for a product sold under three names. Not a parameter: set

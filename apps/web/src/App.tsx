@@ -886,7 +886,14 @@ function ModelPage({
         {tab === "seams" && <SeamEditor id={id} stamp={stamp} onJob={setJob} />}
         {tab === "adjust" && (
           <>
-            <OpenSides id={id} stamp={stamp} onJob={setJob} />
+            {/* shown here, chosen on the Desk card (Desk-first, 7 Dec 2026) */}
+            <OpenSides
+              id={id}
+              stamp={stamp}
+              onJob={setJob}
+              readOnly
+              deskLink={deskHref(id)}
+            />
             <Settings id={id} onRun={(steps, trial) => run(steps, trial)} />
           </>
         )}

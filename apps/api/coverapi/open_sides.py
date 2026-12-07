@@ -1,6 +1,10 @@
 """A cover's open sides (zip sets, ADR-169): the side walls that become removable panels,
 zipped in, so the cover can be zipped to another one by a double zipper.
 
+The Desk card is where they are chosen (Desk-first, 7 Dec 2026): GET /api/desk/<id> carries
+`zip_available` (`zip_available` below) so a cover without open sides still offers its walls;
+the cover page shows them read-only.
+
 - GET /api/models/{model_id}/open-sides   the pieces that may open (walls with their hem at the
                                           bottom), why the others may not, the current choice
                                           and the openings of the last export; per piece its
@@ -105,6 +109,24 @@ def zip_info(d: Path) -> dict[str, Any] | None:
         return None
     gs = groups_in_doc(_read(d / "cover.json"))
     return {"sides": list(dict.fromkeys(sides)), "groups": gs, "group": gs[0] if gs else ""}
+
+
+def zip_available(d: Path) -> bool:
+    """Whether some piece of the cover's pattern may open (`connect.why_not` empty for at least
+    one), so the Desk card offers its walls to choose before any side opens. False without a
+    pattern (not flattened, missing or unreadable pattern.json) or with no eligible piece. For
+    the Desk card alone (GET /api/desk/<id>), never the queue: it resolves the parameters."""
+    from coverengine import connect
+    from coverengine.params.registry import resolve_model
+
+    ps = _read(d / "pattern.json").get("panels")
+    if not isinstance(ps, list) or not ps:
+        return False
+    try:
+        params = resolve_model(d)
+        return any(isinstance(p, dict) and not connect.why_not(p, ps, params) for p in ps)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False  # a damaged pattern or cover.json: nothing offered
 
 
 def groups_in(models: Path) -> list[dict[str, Any]]:

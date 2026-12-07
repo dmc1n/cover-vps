@@ -6528,3 +6528,50 @@ double zipper = € 1,995.85 B2C. The vent on each end wall stays on the removab
   Tests: `engine/tests/test_connect.py`, `test_arrange_zip.py`, `apps/api/tests/test_zip_sets.py`,
   `test_open_sides_state.py`; browser: `apps/web/e2e/zip_group.py`; details in
   docs/plans/zip-sets.md.
+
+- **Desk-first open sides (7 Dec 2026).** The owner: All covers is the database, read-only; the
+  Desk is where a cover's properties are changed, reviewed and approved. drawing-s34 had pattern
+  and finished but no `connect_sides`, so its card had no Zip set panel and no way to choose a
+  wall. Now the **Desk card is the canonical editing surface** for the open sides (and the
+  zip-set groups): GET /api/desk/<id> adds `zip_available` (true when pattern.json has pieces and
+  at least one passes `connect.why_not`; false when not flattened, unreadable or nothing
+  eligible), computed on the card alone, never in the queue or `brief` (it resolves the
+  parameters). `zip` stays null until a side is configured, for old clients. The card shows its
+  **Zip set** panel when `zip` or `zip_available`; inside it the same Open sides box as before
+  (OpenSides.tsx, `embedded`): the cover from above, eligible walls to click, grey pieces with
+  why, the groups and **Save & export**. No second persistence: sides go through PUT open-sides
+  `{sides, run: true}` (never groups; an export only when the sides really changed), groups
+  through PUT zip-groups (no export, the approval stays). The card follows the export job
+  (queued / running / done / failed in the panel), then reloads card and queue; approval and
+  reopening are the Desk's fingerprint logic (ADR-120), never the panel's. Viewers see the box
+  read-only; the workshop (refused GET open-sides) sees the card's facts alone and never calls
+  the route. The cover page's **Adjust → Open sides** is read-only for everyone, with
+  **Change at the Desk**; the API routes stay as they were. A configured side that can no
+  longer open after a new cut (a second hem, a piece gone) stays visible: the card keeps `zip`,
+  the box names it with why, leaves it out of the choice, and the next Save & export drops it
+  (the export already kept it sewn in with a warning). Not built: choosing walls in the card's
+  3D view itself (the laid-open picture is the clickable view, as decided above). Tests:
+  `apps/api/tests/test_zip_sets.py` (the Desk-first block), `test_open_sides_state.py`
+  (`staleSides`, `usableSides`); browser: `apps/web/e2e/desk_zip_panel.py`, and `zip_sets.py`
+  and `zip_group.py` moved to the card.
+  Async state (Codex review, 7 Dec 2026): a successful sides save bumps a sides revision beside
+  the groups one, so a GET open-sides sent before it that answers late keeps the saved sides
+  and the choice (`withLoaded(now, loaded, groupsSince, sidesSince)`). A poll of the export that
+  gets no answer is not a failed export: the card keeps the job, says "status unknown, trying
+  again" (`data-status="unknown"`) and asks on the next interval; only a job that ended stops
+  the polling and reloads card and queue (`zipPollStep`). Save & export waits while the export
+  the card follows is queued or running (`exportBusy`), so a second save never replaces that
+  job; the groups still save meanwhile (no export).
+  Export tracking (Codex final review, 7 Dec 2026): the followed exports live in one store per
+  page session, by model id (`zipJobStore` in openSidesState.ts, `deskZipJobs` in Desk.tsx); the
+  Desk page polls it, the card only reads its own cover's entry. Choosing another card therefore
+  stops neither the polling, nor the hold on Save & export, nor the reload when the export ends
+  (the list, and the card if it is open); returning shows the current state. One request per
+  cover at a time, and each answer carries a ticket (job id, the cover's generation, poll
+  number): an answer overtaken by a newer job or arriving after the end is dropped, so a late
+  "running" never overwrites "done" and an end reloads once. A failed or interrupted export
+  shows **Retry export** (editors, admins, approvers): the existing POST /api/jobs/<id>/rerun
+  runs the same export step again, no sides change, and the new job is followed and holds Save &
+  export again. Limitation: the store lives in the browser tab; after a full page reload a
+  running export is not followed (the card shows the state the server's files give) and a
+  failed one is retried from the cover's job log ("Run again").
