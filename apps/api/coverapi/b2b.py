@@ -774,7 +774,7 @@ def install(app: FastAPI, auth: Any, data: Path, store: Any) -> None:  # noqa: C
     from coverengine.errors import CoverError
 
     from coverapi import mailer, match_list, prices
-    from coverapi.security import SESSION_COOKIE, _address, _https, require
+    from coverapi.security import _address, _https, colleague, require
     from coverapi.shop import (
         SHOP_DEFAULTS,
         SHOP_SETTING,
@@ -854,7 +854,7 @@ def install(app: FastAPI, auth: Any, data: Path, store: Any) -> None:  # noqa: C
             return await call_next(request)
         s = merged(SHOP_DEFAULTS, auth.setting(SHOP_SETTING, {}) or {})
         if s["website_link"].get("closed") and not link_ok(auth, request):
-            if auth.session_user(request.cookies.get(SESSION_COOKIE)) is None:
+            if not colleague(auth, request):  # the workshop sees no prices (ADR-128)
                 return JSONResponse({"detail": "the shop is on the website"}, status_code=403)
         if request.method in ("POST", "PUT", "PATCH", "DELETE"):
             origin = request.headers.get("origin")

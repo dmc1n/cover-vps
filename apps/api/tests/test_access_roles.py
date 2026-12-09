@@ -66,6 +66,23 @@ def test_the_workshop_gets_no_price_from_the_public_quote(app: Any) -> None:
     assert login(app, "eddy").get("/api/public/v1/options").status_code == 200
 
 
+def test_the_workshop_gets_no_price_from_the_closed_shop_or_the_agent_api(app: Any) -> None:
+    """Security audit 9 Dec 2026: before launch the shop and the agent API let any studio
+    session through as a colleague, so the workshop got prices from /api/shop/quote and
+    /api/v2/quote. The workshop is anonymous there now."""
+    from coverapi.shop import SHOP_SETTING
+
+    app.state.auth.set_setting(SHOP_SETTING, {"website_link": {"closed": True}})
+    shop = {"product": "sofa", "sizes": {"length_cm": 210}}
+    agent = {"kind": "sofa", "width": 200, "depth": 90, "height": 80, "front_height": 45}
+    werk, eddy, anon = login(app, "werk"), login(app, "eddy"), TestClient(app)
+    for client, want in ((anon, 403), (werk, 403), (eddy, 200)):
+        assert client.post("/api/shop/quote", json=shop).status_code == want
+    assert werk.post("/api/v2/quote", json=agent).status_code == anon.post(
+        "/api/v2/quote", json=agent).status_code != 200  # fmt: skip
+    assert eddy.post("/api/v2/quote", json=agent).status_code == 200
+
+
 def test_approvers_are_editors_or_admins(app: Any) -> None:
     """Owner, 1 Dec 2026 (ADR-164): a viewer is never an approver, by flag or by name."""
     from coverapi import desk

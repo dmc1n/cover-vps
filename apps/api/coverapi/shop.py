@@ -925,10 +925,10 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
     mailer.ON_SENT["fit"] = _fit_mail_sent
 
     # ---- the website's link (ADR-066) --------------------------------------------------------
-    from coverapi.security import SESSION_COOKIE
+    from coverapi.security import colleague
 
     def staff(request: Request) -> bool:
-        return auth.session_user(request.cookies.get(SESSION_COOKIE)) is not None
+        return colleague(auth, request)  # any studio login but the workshop's (ADR-128)
 
     @app.middleware("http")
     async def website_gate(request: Request, call_next: Any) -> Any:

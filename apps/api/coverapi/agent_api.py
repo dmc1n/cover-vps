@@ -532,7 +532,7 @@ def agent_on(auth: Any, request: Request) -> bool:
     """The agent API answers here: the shop setting `agent_api_enabled` (the live shop, after the
     owner's go), the preview website (preview.<domain> through the Worker's key, as the
     barbecues, ADR-119), or a logged-in colleague trying it on the studio."""
-    from coverapi.security import SESSION_COOKIE
+    from coverapi.security import colleague
     from coverapi.shop import SHOP_DEFAULTS, SHOP_SETTING, merged, preview_site
 
     s = merged(SHOP_DEFAULTS, auth.setting(SHOP_SETTING, {}) or {})
@@ -540,7 +540,7 @@ def agent_on(auth: Any, request: Request) -> bool:
         return True
     if preview_site(auth, request):  # x-site-host: Caddy rewrites X-Forwarded-Host
         return True
-    return auth.session_user(request.cookies.get(SESSION_COOKIE)) is not None
+    return colleague(auth, request)  # any studio login but the workshop's (ADR-128)
 
 
 def site_root(auth: Any, request: Request) -> str:
