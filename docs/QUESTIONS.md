@@ -403,3 +403,13 @@ Last updated: 2026-10-01. Answered today: 22 (balloons). New: 24–27 (balloons 
   5,000/day, 20 photos and €1 of AI a day per key right?
 - **Live:** your go to switch it on for shop.s2dio.living (two switches, handbook).
 - **Phase 2 (MCP server)** next, or first see who uses the API?
+
+**Security audit run-1** (ADR-171, 10 Dec 2026). The fixes are on main; the release is yours.
+Both questions are also in the studio's Questions tab:
+- **#131 The weekly Claude round and releases.** The round reads web pages and advisories and
+  releases "urgent security fixes" without a person approving that change. A: keep it as it
+  is. **B (recommended): it proposes and builds on a branch; it goes live only after your OK.**
+  C: it only reports.
+- **#132 A service user without docker rights.** The app and the rounds run as `dev`, which is
+  in the docker group (root-equivalent). A (recommended): plan a separate user `cover` with
+  ProtectHome. B: leave it. C: first take only `dev` out of the docker group.
