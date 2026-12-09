@@ -162,7 +162,8 @@ def test_without_open_sides_nothing_changes(tmp_path: Path) -> None:
 
 def _opening(**over: Any) -> dict[str, Any]:
     fin, _, _ = finished(**{"features.connect_sides": OPEN, **over})
-    return {o["piece"]: o for o in fin["openings"]}
+    # in one family, as `arrange.openings_of` reads it live (no group zips to none, 9 Dec 2026)
+    return {o["piece"]: {**o, "groups": ["box"]} for o in fin["openings"]}
 
 
 def test_a_double_zipper_joins_two_matching_open_sides() -> None:
@@ -184,15 +185,15 @@ def test_open_sides_that_do_not_match_take_no_double_zipper() -> None:
     assert not ok and "zipper runs" in why
     with pytest.raises(CoverError, match="do not take one double zipper"):
         connect.connector(o["skirt-right"], longer, p)
-    other = dict(o["skirt-left"], group="aspen")
-    assert not connect.matches(dict(o["skirt-right"], group="box"), other, p)[0]
+    other = dict(o["skirt-left"], groups=["aspen"])
+    assert not connect.matches(o["skirt-right"], other, p)[0]
 
 
 def test_a_sloping_wall_matches_its_mirror_only() -> None:
     """A wall high at one end (S46's end walls): face to face, the high ends must meet. Two
     left walls do not match; with one of the two members mirrored they do."""
     prof = [[0.0, 0.0], [1000.0, 0.0], [1000.0, 400.0], [0.0, 800.0]]
-    wall = {"piece": "skirt-left", "group": "", "length_mm": 400.0 + 1077.0 + 800.0,
+    wall = {"piece": "skirt-left", "groups": ["s46"], "length_mm": 400.0 + 1077.0 + 800.0,
             "hem_mm": 1000.0, "profile_mm": prof, "corners_mm": []}  # fmt: skip
     mirrored = dict(wall, piece="skirt-right",
                     profile_mm=[[1000.0 - x, y] for x, y in prof])  # fmt: skip
@@ -293,10 +294,11 @@ def test_the_list_wins_over_the_legacy_scalar_even_when_empty(tmp_path: Path) ->
     assert connect.groups_of(tmp_path / "none") == []
 
 
-def test_groups_match_pairwise_shared_or_either_without_never_transitively() -> None:
+def test_groups_match_pairwise_on_a_shared_one_never_transitively() -> None:
     ok = connect.groups_compatible
     assert ok(["aspen", "kota"], ["kota"]) == (True, "")  # they share kota
-    assert ok([], ["teak"])[0] and ok(["teak"], [])[0] and ok([], [])[0]  # the legacy wildcard
+    # no wildcard (owner, 9 Dec 2026): a cover without a group zips to none
+    assert not ok([], ["teak"])[0] and not ok(["teak"], [])[0] and not ok([], [])[0]
     good, why = ok(["aspen"], ["teak", "rattan"])
     assert not good and why == "groups aspen and teak/rattan differ"
     # a goes with b and b with c, yet a never with c: no chain through b
@@ -312,8 +314,22 @@ def test_matching_open_sides_read_their_groups_and_the_physical_checks_still_dec
     good, why = connect.matches({**r, "groups": ["aspen"]}, {**left, "groups": ["teak"]}, p)
     assert not good and "groups aspen and teak differ" in why
     assert connect.matches({**r, "group": "aspen"}, {**left, "group": "aspen"}, p)[0]  # old
-    assert connect.matches({**r, "groups": []}, {**left, "groups": ["teak"]}, p)[0]
+    assert not connect.matches({**r, "groups": []}, {**left, "groups": ["teak"]}, p)[0]
     # sharing a group never makes two different walls fit
     longer = {**left, "length_mm": float(left["length_mm"]) + 500, "groups": ["aspen"]}
     good, why = connect.matches({**r, "groups": ["aspen"]}, longer, p)
     assert not good and "zipper runs" in why
+
+
+def test_a_set_is_one_family_every_member_shares() -> None:
+    fams, fam = connect.set_families, connect.set_family
+    assert fams([["portofino", "kota"], ["kota", "portofino"]]) == ["portofino", "kota"]
+    assert fams([["portofino"], []]) == [] and fams([]) == []
+    assert fam([["portofino"], ["portofino", "kota"]], ["a", "b"]) == "portofino"
+    assert fam([["a", "b"], ["b", "a"]], ["x", "y"], "B") == "b"
+    with pytest.raises(ValueError, match="y has no zip-set group"):
+        fam([["portofino"], []], ["x", "y"])
+    with pytest.raises(ValueError, match="share no zip-set family"):
+        fam([["portofino"], ["vento"]], ["x", "y"])
+    with pytest.raises(ValueError, match="not in family vento: x"):
+        fam([["portofino"], ["vento", "portofino"]], ["x", "y"], "vento")

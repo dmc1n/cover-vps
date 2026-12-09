@@ -50,9 +50,13 @@ Per model, set in cover.json:
   `["aspen", "kota", "portofino"]` for a product sold under three names. Not a parameter: set
   from the Desk card or the cover page (PUT /api/models/<id>/zip-groups, the whole list), read
   live where covers are matched, so a group save exports nothing and keeps an approval.
-  - Matching, pairwise: two covers with groups are offered together when they share at least
-    one; a cover without a group goes with any. Never transitive. The zipper run, hem and
-    profile checks still decide.
+  - Matching, pairwise: two covers are offered together when they share at least one group;
+    a cover without a group goes with none (owner, 9 Dec 2026, ADR-170: the legacy wildcard
+    is gone). Never transitive. The zipper run, hem and profile checks still decide.
+  - One family per set (ADR-170): a zip set's `family` is the group every member shares
+    (chosen in the page's Family dropdown when they share more than one). Only that family's
+    covers are offered when adding (GET /api/arrangements/zip-candidates); a cover of another
+    family, or of none, is refused when added (attach) and when the set is saved.
   - Legacy: `features.connect_group` (one group) is still read while a cover.json has no
     `zip_groups` key; the key wins even when empty. The next group save writes `zip_groups`
     and drops the scalar in the same write; nothing is migrated in advance. The deprecated

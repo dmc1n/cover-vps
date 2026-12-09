@@ -192,8 +192,16 @@ def test_open_sides_picture_lays_the_walls_open_round_the_top(app: Any) -> None:
     assert all(p["plan"] is None for p in plain["pieces"])
 
 
+def _family(tmp_path: Path, model_id: str, groups: list[str]) -> None:
+    """A cover's zip-set groups: a zip set is one family (owner, 9 Dec 2026)."""
+    f = tmp_path / "data/models" / model_id / "cover.json"
+    doc = json.loads(f.read_text())
+    f.write_text(json.dumps({**doc, "zip_groups": groups}))
+
+
 def test_a_zip_set_snaps_connects_and_is_kept_without_a_cover(app: Any, tmp_path: Path) -> None:
     vera = login(app, "vera")
+    _family(tmp_path, "box-z", ["box"])
     members = [{"model_id": "box-z"}, {"model_id": "box-z", "x_mm": W + 150, "y_mm": 60}]
     r = vera.post("/api/arrangements/zip", json={"members": members, "snap": 1})
     assert r.status_code == 200, r.text
@@ -227,16 +235,18 @@ def test_a_zip_set_snaps_connects_and_is_kept_without_a_cover(app: Any, tmp_path
     assert vera.post("/api/arrangements", json={**bad, "kind": "tent"}).status_code == 400
 
 
-def test_a_cover_added_to_a_zip_set_clicks_on_wherever_it_was_put(app: Any) -> None:
+def test_a_cover_added_to_a_zip_set_clicks_on_wherever_it_was_put(app: Any, tmp_path: Path) -> None:
     vera = login(app, "vera")
+    _family(tmp_path, "box-z", ["box"])
     members = [{"model_id": "box-z"}, {"model_id": "box-z", "x_mm": 8000, "y_mm": 3000}]
     r = vera.post("/api/arrangements/zip", json={"members": members, "attach": 1})
     assert r.status_code == 200, r.text
     assert len(r.json()["connections"]) == 1 and r.json()["member"]["x_mm"] != 8000
 
 
-def test_a_zip_sets_price_is_its_members_plus_the_double_zippers(app: Any) -> None:
+def test_a_zip_sets_price_is_its_members_plus_the_double_zippers(app: Any, tmp_path: Path) -> None:
     vera, vic = login(app, "vera"), login(app, "vic")
+    _family(tmp_path, "box-z", ["box"])
     members = [{"model_id": "box-z"}, {"model_id": "box-z", "x_mm": W + 2 * C}]
     mid = vera.post("/api/arrangements", json={"name": "Priced", "kind": "zip",
                                                "members": members}).json()["model_id"]  # fmt: skip
@@ -250,6 +260,43 @@ def test_a_zip_sets_price_is_its_members_plus_the_double_zippers(app: Any) -> No
     assert b2c["shown_eur"] == pytest.approx(b2c["members_shown_eur"] + b2c["connectors_shown_eur"])
     assert vic.get(f"/api/prices/set/{mid}").status_code == 403
     assert vera.get("/api/prices/set/arr-old").status_code == 400
+
+
+def test_a_zip_set_is_one_family_and_offers_its_familys_covers(app: Any, tmp_path: Path) -> None:
+    """Owner, 9 Dec 2026: a Portofino cover zips to Portofino covers only, offered in a
+    dropdown. Covers of another family, or of none, are refused when added and when saved."""
+    vera = login(app, "vera")
+    models = tmp_path / "data/models"
+    for mid, gs in (("porto-a", ["portofino"]), ("porto-b", ["portofino", "kota"]),
+                    ("vento-a", ["vento"]), ("loose", [])):  # fmt: skip
+        _model(models, mid)
+        _family(tmp_path, mid, gs)
+        f = models / mid / "cover.json"  # its open sides, as the Desk card sets them
+        doc = json.loads(f.read_text())
+        doc["parameters"]["features"] = {"connect_sides": "skirt-left,skirt-right"}
+        f.write_text(json.dumps(doc))
+    _family(tmp_path, "box-z", ["box"])
+    cands = vera.get("/api/arrangements/zip-candidates").json()
+    fams = {f["name"]: f["covers"] for f in cands["families"]}
+    assert fams["portofino"] == ["porto-a", "porto-b"] and fams["vento"] == ["vento-a"]
+    assert cands["without"] == ["loose"]
+    assert "plain" not in {c["model_id"] for c in cands["covers"]}  # no open sides
+    two = [{"model_id": "porto-a"}, {"model_id": "porto-b", "x_mm": 8000}]
+    v = vera.post("/api/arrangements/zip", json={"members": two}).json()
+    assert (v["family"], v["families"], v["problem"]) == ("portofino", ["portofino"], "")
+    for other in ("vento-a", "loose"):
+        mixed = [two[0], {"model_id": other, "x_mm": 8000}]
+        r = vera.post("/api/arrangements/zip", json={"members": mixed, "attach": 1})
+        assert r.status_code == 400 and "one family" in r.json()["detail"]
+        assert vera.post("/api/arrangements/zip", json={"members": mixed}).json()["problem"]
+        r = vera.post("/api/arrangements", json={"name": "Mixed", "kind": "zip", "members": mixed})
+        assert r.status_code == 400 and "one family" in r.json()["detail"]
+    made = vera.post("/api/arrangements", json={"name": "Porto", "kind": "zip", "members": two})
+    assert made.status_code == 200 and made.json()["family"] == "portofino"
+    assert vera.get(f"/api/arrangements/{made.json()['model_id']}").json()["family"] == "portofino"
+    r = vera.post("/api/arrangements", json={"name": "Kota", "kind": "zip", "members": two,
+                                             "family": "kota"})  # fmt: skip
+    assert r.status_code == 400 and "not in family kota: porto-a" in r.json()["detail"]
 
 
 def test_an_old_arrangement_reads_as_one_cover_with_its_drawn_connections(app: Any) -> None:

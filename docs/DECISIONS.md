@@ -6575,3 +6575,30 @@ double zipper = € 1,995.85 B2C. The vent on each end wall stays on the removab
   export again. Limitation: the store lives in the browser tab; after a full page reload a
   running export is not followed (the card shows the state the server's files give) and a
   failed one is retried from the cover's job log ("Run again").
+
+## ADR-170 — A zip set is one family: covers of different zip-set groups never zip together (9 Dec 2026)
+
+**Context.** With zip-set groups (ADR-169, several per cover since 7 Dec) a set could still join
+covers of different families: a cover without a group matched any (the legacy wildcard), and the
+page offered every cover in the catalogue when adding one. The owner (9 Dec 2026): "als je een
+cover pakt van portofino moeten alleen covers in de family naam portofino te koppelen zijn. dit
+zou in de arrangement als voorstel/dropdown naar voren moeten komen".
+
+**Decision.**
+- `connect.groups_compatible`: two covers go together only when they share a group; a cover
+  without a group zips to none. The physical checks still decide after it.
+- A zip set has one family (`connect.set_family`, `arrange.zip_family`): a group every member
+  shares, `family` in its arrangement.json. When the members share more than one (S46 is
+  Aspen and Kota) the page's Family dropdown chooses; else it is the shared one.
+- Refused, with the member named: adding a cover of another family or of none
+  (`zip_attach`, POST /api/arrangements/zip with `attach`), and saving such a set
+  (`write_zip`, POST /api/arrangements, a 400). POST /api/arrangements/zip without `attach`
+  returns `families`, `family` and `problem` so the page shows why it cannot save.
+- The page offers only covers of the set's family: GET /api/arrangements/zip-candidates lists
+  covers with open sides (cover.json's `features.connect_sides`) and their groups; with a
+  family chosen, the search box lists all its covers as suggestions on focus.
+
+**Consequences.** A cover with open sides but no group must get one (Desk card) before it can
+be in a zip set. The four saved zip sets on 9 Dec (S46 only, Aspen/Kota) all stay valid. A set
+saved before has no `family`; it is read from its members.
+

@@ -16,8 +16,8 @@ This module:
   flat profile seen from outside, its hem line in plan for snapping);
 - `groups_of`: a cover's zip-set groups, read live from its cover.json (top-level `zip_groups`,
   else the legacy `features.connect_group`; never baked into an export, so setting them changes
-  no file but cover.json and no Desk approval reopens); `groups_compatible`: pairwise, shared
-  group or either without one;
+  no file but cover.json and no Desk approval reopens); `groups_compatible`: pairwise, a shared
+  group (a cover without one zips to none, 9 Dec 2026); `set_family`: a zip set is one family;
 - `zipper_marks`: the pen marks on a zipper edge and on the removable panel;
 - `matches` and `connector`: whether two open sides take one double zipper (the same zipper
   run and the same profile, mirrored as they face each other, within `connect.match_mm`), and
@@ -130,12 +130,47 @@ def group_of(model_dir: Path) -> str:
 
 
 def groups_compatible(a: list[str], b: list[str]) -> tuple[bool, str]:
-    """Two covers' zip-set groups, pairwise (never transitive): a cover without a group goes
-    with any (the legacy wildcard); two with groups go together when they share one. The
-    physical checks (zipper run, hem, profile) still decide."""
-    if not a or not b or set(a) & set(b):
+    """Two covers' zip-set groups, pairwise (never transitive): they go together only when they
+    share one (owner, 9 Dec 2026: "als je een cover pakt van portofino moeten alleen covers in
+    de family naam portofino te koppelen zijn"). A cover without a group goes with none: the
+    legacy wildcard is gone. The physical checks (zipper run, hem, profile) still decide."""
+    if not a or not b:
+        return False, "a cover without a zip-set group zips to none: give it one first"
+    if set(a) & set(b):
         return True, ""
     return False, f"groups {'/'.join(a)} and {'/'.join(b)} differ"
+
+
+def set_families(member_groups: list[list[str]]) -> list[str]:
+    """The zip-set groups every member of a set shares, in the first member's order: the
+    families the set can be. [] when a member has none or they share none."""
+    if not member_groups or any(not gs for gs in member_groups):
+        return []
+    common = set(member_groups[0]).intersection(*map(set, member_groups[1:]))
+    return [g for g in member_groups[0] if g in common]
+
+
+def set_family(member_groups: list[list[str]], names: list[str],
+               wanted: str | None = None) -> str:  # fmt: skip
+    """A zip set's family: `wanted` when every member is in it, else the only (or first) group
+    they all share. A ValueError naming the member that is off when there is none: a zip set
+    is one family (owner, 9 Dec 2026), never covers of different families zipped together."""
+    for gs, name in zip(member_groups, names, strict=True):
+        if not gs:
+            raise ValueError(f"{name} has no zip-set group: give it one before zipping it")
+    if wanted:
+        w = group_slug(wanted)
+        off = [n for gs, n in zip(member_groups, names, strict=True) if w not in gs]
+        if off:
+            raise ValueError(f"not in family {w}: {', '.join(off)}")
+        return w
+    fams = set_families(member_groups)
+    if not fams:
+        first = member_groups[0]
+        off = [n for gs, n in zip(member_groups, names, strict=True) if not set(gs) & set(first)]
+        raise ValueError(f"the covers share no zip-set family ({names[0]}: {'/'.join(first)}; "
+                         f"off: {', '.join(off) or 'none in common with all'})")  # fmt: skip
+    return fams[0]
 
 
 def _opening_groups(o: dict[str, Any]) -> list[str]:
