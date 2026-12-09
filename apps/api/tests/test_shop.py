@@ -89,7 +89,10 @@ def test_the_cms_drafts_previews_and_publishes(app: Any, monkeypatch: pytest.Mon
     public = TestClient(app)
     assert "Nieuwe titel" not in public.get("/shop/", headers={"accept-language": "nl"}).text
     assert "Nieuwe titel" in public.get(state["preview"], headers={"accept-language": "nl"}).text
-    assert admin.post("/api/admin/cms/publish").status_code == 200
+    # Publish names the draft revision the admin checked (security audit 9 Dec 2026)
+    assert admin.post("/api/admin/cms/publish", json={}).status_code == 422
+    rev = {"revision": state["revision"]}
+    assert admin.post("/api/admin/cms/publish", json=rev).status_code == 200
     assert "Nieuwe titel" in public.get("/shop/", headers={"accept-language": "nl"}).text
     viewer_cannot = TestClient(app).post("/api/admin/cms/command", json={"text": "hack"})
     assert viewer_cannot.status_code == 401
@@ -97,8 +100,19 @@ def test_the_cms_drafts_previews_and_publishes(app: Any, monkeypatch: pytest.Mon
     auth.set_password(auth.invite(auth.add_user("eddy", "Eddy", "editor").id), "a-long-editor-pw")
     editor = TestClient(app)
     editor.post("/api/auth/login", json={"username": "eddy", "password": "a-long-editor-pw"})
+    seen = admin.get("/api/admin/cms").json()["revision"]  # what the admin reviewed
+    monkeypatch.setattr(ai, "ask", lambda params, system, user: {
+        "changes": [{"path": "hero.title.nl", "value": "Ongezien"}], "summary": "x"})  # fmt: skip
     assert editor.post("/api/admin/cms/command", json={"text": "again"}).status_code == 200
-    assert editor.post("/api/admin/cms/publish").status_code == 403  # an admin publishes
+    assert editor.post("/api/admin/cms/publish", json={"revision": seen}).status_code == 403
+    # the editor's change came after the admin's review: refused, never published unseen
+    late = admin.post("/api/admin/cms/publish", json={"revision": seen})
+    assert late.status_code == 409 and "look again" in late.json()["detail"]
+    # a model answer in the wrong shape never reaches the draft
+    monkeypatch.setattr(ai, "ask", lambda params, system, user: {
+        "changes": [{"path": "steps", "value": "not a list"}], "summary": "x"})  # fmt: skip
+    assert admin.post("/api/admin/cms/command", json={"text": "break it"}).status_code == 400
+    assert isinstance(admin.get("/api/admin/cms").json()["draft"]["steps"], list)
     assert editor.get("/api/admin/shop/settings").status_code == 403
 
 
@@ -261,7 +275,8 @@ def test_the_shop_speaks_every_language_and_the_ai_fills_them_in(
     admin = _login(app)
     out = admin.post("/api/admin/cms/translate").json()
     assert out["translated"] > 50  # the texts and the buttons, in German and French
-    admin.post("/api/admin/cms/publish")
+    rev = admin.get("/api/admin/cms").json()["revision"]
+    admin.post("/api/admin/cms/publish", json={"revision": rev})
     c = TestClient(app)
     html = c.get("/shop/de/").text
     assert '<html lang="de">' in html and "[de] Your cover." in html

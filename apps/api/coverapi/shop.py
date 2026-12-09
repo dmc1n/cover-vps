@@ -497,6 +497,10 @@ class CmsCommand(BaseModel):
     text: str = Field(min_length=3, max_length=2000)
 
 
+class CmsPublish(BaseModel):
+    revision: str = Field(min_length=64, max_length=64)  # GET /api/admin/cms's, as reviewed
+
+
 class ShopQuote(BaseModel):
     product: str = Field(max_length=40)
     sizes: dict[str, Any] = Field(default_factory=dict)
@@ -650,6 +654,46 @@ def set_path(doc: Any, path: str, value: Any) -> None:
             cur[last] = value
 
 
+def revision(doc: dict[str, Any]) -> str:
+    """A draft's revision: what an admin reviewed, sent back with Publish (security audit 9 Dec
+    2026: a publish made live whatever the draft held by then, an editor's later change too)."""
+    import hashlib
+
+    return hashlib.sha256(json.dumps(doc, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def _default_at(path: str) -> Any:
+    """The CONTENT_DEFAULTS value at a dotted path (list items as their first), or None."""
+    cur: Any = CONTENT_DEFAULTS
+    for k in path.split("."):
+        if isinstance(cur, list):
+            if not cur or not k.isdigit():
+                return None
+            cur = cur[0]
+        elif isinstance(cur, dict):
+            if k not in cur:
+                return None
+            cur = cur[k]
+        else:
+            return None
+    return cur
+
+
+def check_shape(path: str, value: Any) -> None:
+    """A model-proposed value has the shape of the default it replaces: a text for a text, a
+    list for a list, an object for an object (security audit 9 Dec 2026: a string for `steps`
+    went live and every /shop page answered 500). ValueError when not."""
+    if value is None:
+        return  # removing a list item
+    default = _default_at(path)
+    if default is None:
+        return  # a new language or a new item: its parent's shape decides on rendering
+    for kind in (dict, list, str):
+        if isinstance(default, kind) and not isinstance(value, kind):
+            raise ValueError(f"the AI wanted {path} as {type(value).__name__}, not "
+                             f"{kind.__name__}")  # fmt: skip
+
+
 class Site:
     """The site's content: draft.json (edited), live.json (shown), history/ (every publish)."""
 
@@ -678,8 +722,11 @@ class Site:
             self._write("draft", doc)
             return doc
 
-    def publish(self, who: str) -> str:
+    def publish(self, who: str, expected: str | None = None) -> str:
+        """Make the draft live; with `expected`, only the draft revision that was reviewed."""
         with self._lock:
+            if expected is not None and revision(self.read("draft")) != expected:
+                raise ValueError("the draft changed since you checked it: look again")
             live = self.read("live")
             stamp = time.strftime("%Y%m%d-%H%M%S")
             (self.root / "history" / f"{stamp}.json").write_text(
@@ -719,6 +766,7 @@ def cms_apply(site: Site, params: Any, text: str, langs: list[str] | None = None
     for c in changes:  # only the content's own keys, no new top-level sections
         if str(c["path"]).split(".")[0] not in CONTENT_DEFAULTS:
             raise ValueError(f"the AI wanted to change {c['path']}, which is not part of the site")
+        check_shape(str(c["path"]), c.get("value"))
     site.change(changes)
     if len(langs) > 2:  # noqa: PLR2004 - beyond Dutch and English
         translate(site, params, langs)
@@ -1002,7 +1050,8 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
         if not token:
             token = secrets.token_urlsafe(16)
             auth.set_setting(PREVIEW_SETTING, token)
-        return {"draft": site.read("draft"), "live": site.read("live"),
+        draft = site.read("draft")
+        return {"draft": draft, "live": site.read("live"), "revision": revision(draft),
                 "history": site.history()[:30], "preview": f"/shop/?preview={token}"}  # fmt: skip
 
     @app.post("/api/admin/cms/command")
@@ -1016,9 +1065,12 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
         return out
 
     @app.post("/api/admin/cms/publish")
-    def cms_publish(request: Request) -> dict[str, Any]:
+    def cms_publish(req: CmsPublish, request: Request) -> dict[str, Any]:
         user = require(request, "admin")
-        stamp = site.publish(user.username)
+        try:  # the draft the admin checked, not one changed since (security audit 9 Dec 2026)
+            stamp = site.publish(user.username, req.revision)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
         auth.log(user, "site published", {"previous": stamp})
         return {"published": True, "previous_version": stamp}
 
