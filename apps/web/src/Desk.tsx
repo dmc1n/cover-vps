@@ -82,6 +82,8 @@ interface Item {
    * (ADR-128); `built`: its cutting file exists */
   order?: { order: number; b2b: boolean; by: string; time: number } | null;
   built?: boolean;
+  /** the cutting file's fingerprint: an approve names the cut it is for (security audit) */
+  cut?: string | null;
   /** the last remark a person left (reject, comment, fit) and the studio's last change: a
    * remark newer than the change waits for us (Rens, 14 Oct 2026; desk_open_remarks.py) */
   last_remark_time?: number | null;
@@ -483,7 +485,7 @@ export function Desk({
       "busy",
     );
     try {
-      await getJSON(`/api/desk/${i.id}`, { action: "approve" });
+      await getJSON(`/api/desk/${i.id}`, { action: "approve", cut: i.cut });
       const done = `Approved order ${i.order?.order}: ${i.code}`;
       setQuickMsg(done);
       notify(done, "ok");
@@ -1118,7 +1120,9 @@ function CardView({
       );
       const following = next ? nextAfter(id) : null; // before the list changes
       try {
-        await getJSON(`/api/desk/${id}`, body);
+        // an approval is for the cutting file shown on this card (security audit, 9 Dec 2026)
+        const sent = action === "approve" ? { ...body, cut: card?.cut } : body;
+        await getJSON(`/api/desk/${id}`, sent);
       } catch (e) {
         const m = failText(`${ACTION_NAME[action] ?? action} ${code}`, e);
         setMsg(m);
@@ -1142,7 +1146,7 @@ function CardView({
       setBusy("");
       return true;
     },
-    [id, code, load, onChanged, onNext, nextAfter, notify],
+    [id, code, card, load, onChanged, onNext, nextAfter, notify],
   );
 
   // a reject or a comment: the pictures go up first, then the action names them
