@@ -37,6 +37,7 @@ import logging
 import re
 import socket
 import sqlite3
+import threading
 import time
 from html.parser import HTMLParser
 from pathlib import Path
@@ -105,6 +106,43 @@ def resolve(host: str, port: int) -> str:
     return ips[0]
 
 
+_HOP = threading.local()
+
+
+class _Deadline:
+    """The whole exchange of one fetch hop within its time (security audit 9 Dec 2026): a socket
+    timeout only bounds each recv, so a server sending a byte now and then would hold the
+    thread for ever. At the deadline the open socket is shut down; reads then fail."""
+
+    def __init__(self, seconds: float) -> None:
+        self.expired = False
+        self._socks: list[socket.socket] = []
+        self._lock = threading.Lock()
+        self._timer = threading.Timer(max(seconds, 0.0), self._expire)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def _expire(self) -> None:
+        with self._lock:
+            self.expired = True
+            for sk in self._socks:
+                try:
+                    sk.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+    def watch(self, sk: socket.socket) -> socket.socket:
+        with self._lock:
+            if self.expired:
+                sk.close()
+                raise TimeoutError("deadline passed")
+            self._socks.append(sk)
+        return sk
+
+    def cancel(self) -> None:
+        self._timer.cancel()
+
+
 def _request(
     scheme: str, host: str, port: int, path: str, ip: str, timeout: float
 ) -> http.client.HTTPResponse:
@@ -113,7 +151,9 @@ def _request(
     conn = cls(host, port, timeout=timeout)
 
     def pinned(addr: Any, t: Any = None, src: Any = None) -> socket.socket:
-        return socket.create_connection((ip, addr[1]), timeout, src)
+        sk = socket.create_connection((ip, addr[1]), timeout, src)
+        deadline = getattr(_HOP, "deadline", None)  # set by fetch for this thread's hop
+        return deadline.watch(sk) if deadline is not None else sk
 
     conn._create_connection = pinned  # type: ignore[attr-defined]  # no second DNS lookup
     headers = {"User-Agent": UA, "Accept": "*/*", "Accept-Language": "nl,en;q=0.8,de;q=0.6"}
@@ -135,17 +175,42 @@ def fetch(url: str, kinds: tuple[str, ...], timeout: float, max_bytes: int) -> t
         if left <= 0:
             raise SuggestError("the page took too long")
         path = u.path + (f"?{u.query}" if u.query else "")
+        guard = _Deadline(left)
+        try:
+            return _hop(url, u, port, path, ip, left, guard, kinds, max_bytes)
+        except _Redirect as moved:
+            url = moved.url
+            continue
+        finally:
+            guard.cancel()
+    raise SuggestError("too many redirects")
+
+
+class _Redirect(Exception):
+    def __init__(self, url: str) -> None:
+        self.url = url
+
+
+def _hop(url: str, u: Any, port: int, path: str, ip: str, left: float, guard: _Deadline,
+         kinds: tuple[str, ...], max_bytes: int) -> tuple[str, bytes]:  # fmt: skip
+    """One hop of `fetch` under its deadline: the body, or _Redirect to follow."""
+    try:
+        _HOP.deadline = guard
         try:
             r = _request(u.scheme, u.hostname, port, path, ip, left)
-        except (OSError, http.client.HTTPException):
-            raise SuggestError("the page could not be opened") from None
+        finally:
+            _HOP.deadline = None
+    except (OSError, http.client.HTTPException):
+        if guard.expired:
+            raise SuggestError("the page took too long") from None
+        raise SuggestError("the page could not be opened") from None
+    try:
         if r.status in (301, 302, 303, 307, 308):
             loc = r.getheader("Location")
             r.close()
             if not loc:
                 raise SuggestError("the page sent us nowhere")
-            url = urljoin(url, loc)
-            continue
+            raise _Redirect(urljoin(url, loc))
         if r.status != 200:
             r.close()
             raise SuggestError(f"the page answered {r.status}")
@@ -153,13 +218,21 @@ def fetch(url: str, kinds: tuple[str, ...], timeout: float, max_bytes: int) -> t
         if ctype not in kinds:
             r.close()
             raise SuggestError("that link is not a web page" if kinds == PAGE_TYPES
-                               else "that is not a photo")  # fmt: skip
-        body = r.read(max_bytes + 1)
+                                   else "that is not a photo")  # fmt: skip
+        try:
+            body = r.read(max_bytes + 1)
+        except (OSError, http.client.HTTPException):
+            if guard.expired:
+                raise SuggestError("the page took too long") from None
+            raise SuggestError("the page could not be opened") from None
         r.close()
+        if guard.expired:
+            raise SuggestError("the page took too long")
         if len(body) > max_bytes:
             raise SuggestError("the page is too large")
         return url, body
-    raise SuggestError("too many redirects")
+    finally:
+        r.close()
 
 
 # ---- what a page says ---------------------------------------------------------------------------
