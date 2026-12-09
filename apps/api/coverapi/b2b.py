@@ -422,8 +422,9 @@ class Store:
             if "active" in changes:
                 db.execute("UPDATE b2b_users SET active=? WHERE id=?",
                            (int(bool(changes["active"])), uid))  # fmt: skip
-                if not changes["active"]:
+                if not changes["active"]:  # every credential of the person goes (security audit)
                     db.execute("DELETE FROM b2b_sessions WHERE user_id=?", (uid,))
+                    db.execute("DELETE FROM b2b_tokens WHERE user_id=?", (uid,))
             if "name" in changes:
                 db.execute("UPDATE b2b_users SET name=? WHERE id=?", (changes["name"], uid))
 
@@ -445,7 +446,8 @@ class Store:
     def token_user(self, token: str) -> tuple[dict[str, Any], str]:
         with self._db() as db:
             row = db.execute(
-                "SELECT * FROM b2b_tokens WHERE token_hash=? AND used=0 AND expires>?",
+                "SELECT t.* FROM b2b_tokens t JOIN b2b_users u ON u.id = t.user_id "
+                "WHERE t.token_hash=? AND t.used=0 AND t.expires>? AND u.active=1",
                 (_h(token), time.time()),
             ).fetchone()
         if row is None:
@@ -461,7 +463,8 @@ class Store:
         with self._lock, self._db() as db:
             # the link is used once: whoever marks it used first sets the password (ADR-123)
             taken = db.execute(
-                "UPDATE b2b_tokens SET used=1 WHERE token_hash=? AND used=0 AND expires>?",
+                "UPDATE b2b_tokens SET used=1 WHERE token_hash=? AND used=0 AND expires>? "
+                "AND user_id IN (SELECT id FROM b2b_users WHERE active=1)",
                 (_h(token), time.time()),
             ).rowcount
             if taken != 1:

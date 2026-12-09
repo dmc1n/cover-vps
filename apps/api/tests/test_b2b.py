@@ -420,6 +420,18 @@ def test_a_scene_only_for_its_own_company_and_a_link_used_once(app: Any) -> None
     with pytest.raises(HTTPException) as again:
         store.set_password(token, "a-third-long-dealer-password")
     assert again.value.status_code == 400
+    # a person deactivated with a link outstanding can no longer use it (security audit, 9 Dec
+    # 2026): no password, no session, the link gone with the sessions
+    pending = store.token(uid, "reset")
+    store.change_user(uid, {"active": False})
+    with pytest.raises(HTTPException) as off:
+        store.token_user(pending)
+    assert off.value.status_code == 400
+    redeem = {"password": "a-fourth-long-dealer-pw"}
+    assert TestClient(app).post(f"/api/b2b/token/{pending}", json=redeem).status_code == 400
+    store.change_user(uid, {"active": True})
+    with pytest.raises(HTTPException):
+        store.token_user(pending)  # deleted, not merely paused
     for _ in range(5):
         with pytest.raises(HTTPException):
             store.check("inkoop@dealer.example", "wrong", "203.0.113.9")
