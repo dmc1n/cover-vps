@@ -73,6 +73,10 @@ class SeamsRequest(BaseModel):
     run: bool = True  # cut and flatten again straight away
 
 
+# files that carry the cutting file's piece outlines at scale (security audit 9 Dec 2026)
+OUTLINES = ("finished.json",)
+
+
 def _named(model_id: str, name: str, revision: int | None = None) -> tuple[str, str]:
     """A download carries the model's name, not "cut.dxf": the cutting table's file is
     <model>.dxf (with -r<n> for a kept revision), the others <model>-<file> (the owner, 5 Oct)."""
@@ -270,6 +274,8 @@ def create_app(
             raise HTTPException(404, f"no file {name!r}")
         if name.endswith(".dxf"):  # a cutting-table file: only an approved cover (ADR-079, 128)
             desk.gate(d, model_id, request, name=name)
+        elif name in OUTLINES:
+            _outline_gate(d, request)
         elif name == "cut.svg" and getattr(getattr(request.state, "user", None), "role",
                                            None) == "viewer":  # fmt: skip
             # the DXF's geometry at scale: viewers never see the cutting file (ADR-147, ADR-164)
@@ -477,6 +483,21 @@ def create_app(
             raise HTTPException(404, "no such revisions")
         return out
 
+    def _outline_gate(d: Path, request: Request, revision: Path | None = None) -> None:
+        """finished.json carries every piece's cut outline at scale (cut_mm), the cutting file's
+        geometry: viewers never get it, the workshop only where the Desk approved the cut, as
+        with cut.svg and the cutting view (ADR-147, ADR-164; security audit 9 Dec 2026)."""
+        role = getattr(getattr(request.state, "user", None), "role", None)
+        if role == "viewer":
+            raise HTTPException(403, "viewers do not see the cutting file")
+        if role == desk.WORKSHOP_ROLE:
+            from coverengine.params import Registry
+
+            if not desk.dxf_allowed(d, Registry.load(None).resolve(), revision):
+                raise HTTPException(
+                    403, "the workshop sees the cut pieces once the Desk approved them"
+                )
+
     @app.get("/api/models/{model_id}/revisions/{number}/{name}")
     def revision(model_id: str, number: int, name: str, request: Request) -> FileResponse:
         d = model_or_404(model_id)
@@ -487,6 +508,8 @@ def create_app(
             raise HTTPException(404, f"revision {number} has no {name}")
         if name.endswith(".dxf"):
             desk.gate(d, model_id, request, revision=path.parent)
+        elif name in OUTLINES:
+            _outline_gate(d, request, path.parent)
         file, kind = _named(model_id, name, number)
         return FileResponse(path, media_type=MEDIA.get(path.suffix, "application/octet-stream"),
                             filename=file, content_disposition_type=kind)  # fmt: skip

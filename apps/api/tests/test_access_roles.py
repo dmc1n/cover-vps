@@ -28,6 +28,11 @@ def app(tmp_path: Path) -> Any:
     d.mkdir(parents=True)
     (d / "cover.json").write_text(json.dumps({"format_version": 1, "model_id": "suns-chair"}))
     (d / "cut.svg").write_text("<svg/>")
+    (d / "cut.dxf").write_text("0\nEOF\n")
+    outline = {"pieces": [{"id": "P1", "cut_mm": [[0, 0], [1111.1, 0], [1111.1, 555.5]]}]}
+    (d / "finished.json").write_text(json.dumps(outline))
+    (d / "revisions" / "001").mkdir(parents=True)
+    (d / "revisions" / "001" / "finished.json").write_text(json.dumps(outline))
     return a
 
 
@@ -57,6 +62,18 @@ def test_editors_may_send_an_order_to_production(app: Any) -> None:
 def test_viewers_never_get_the_cutting_files_drawing(app: Any) -> None:
     assert login(app, "vera").get("/api/models/suns-chair/files/cut.svg").status_code == 403
     assert login(app, "eddy").get("/api/models/suns-chair/files/cut.svg").status_code == 200
+
+
+def test_the_cut_outlines_in_finished_json_follow_the_cutting_files_rules(app: Any) -> None:
+    """Security audit 9 Dec 2026: finished.json carries every piece's cut outline at scale. A
+    viewer never gets it, the workshop only once the Desk approved the cut (as cut.svg and the
+    cutting view); editors as before. Current file and kept revisions alike."""
+    paths = ("/api/models/suns-chair/files/finished.json",
+             "/api/models/suns-chair/revisions/1/finished.json")  # fmt: skip
+    for path in paths:
+        assert login(app, "vera").get(path).status_code == 403, path
+        assert login(app, "werk").get(path).status_code == 403, path
+        assert login(app, "eddy").get(path).status_code == 200, path
 
 
 def test_the_workshop_gets_no_price_from_the_public_quote(app: Any) -> None:
