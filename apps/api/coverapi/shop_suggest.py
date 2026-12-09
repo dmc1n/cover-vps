@@ -47,6 +47,8 @@ from urllib.parse import urljoin, urlsplit
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from starlette.concurrency import run_in_threadpool
 
+from coverapi.decode import off_loop
+
 log = logging.getLogger(__name__)
 DAY_S = 86400.0
 
@@ -1136,7 +1138,7 @@ async def read_photos(p: Any, photos: list[UploadFile]) -> list[bytes]:
         raw = await ph.read(limit_bytes + 1)
         if len(raw) > limit_bytes:
             raise SuggestError(f"a photo may be at most {limit_bytes // 1_000_000} MB")
-        pngs.append(photo_png(raw))
+        pngs.append(await off_loop(photo_png, raw))  # never on the event loop
     return pngs
 
 
@@ -1291,7 +1293,7 @@ def install(app: FastAPI, auth: Any, data: Path, store: Any) -> None:
                 raw = await ph.read(limit_bytes + 1)
                 if len(raw) > limit_bytes:
                     raise SuggestError(f"a photo may be at most {limit_bytes // 1_000_000} MB")
-                pngs.append(photo_png(raw))
+                pngs.append(await off_loop(photo_png, raw))
 
             def run() -> tuple[dict[str, Any], dict[str, Any] | None]:
                 with spend.for_visitor(tag):
@@ -1332,7 +1334,7 @@ def install(app: FastAPI, auth: Any, data: Path, store: Any) -> None:
             if len(raw) > limit_bytes:
                 continue
             try:
-                png = photo_png(raw)
+                png = await off_loop(photo_png, raw)
             except SuggestError:
                 continue
             (sources / f"order-{row[0]}-{i + 1}.png").write_bytes(png)

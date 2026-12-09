@@ -828,3 +828,54 @@ def test_a_slow_page_is_cut_off_at_the_fetch_deadline(monkeypatch: pytest.Monkey
     port, _ = _drip_server(head.replace(b"40", b"3"), 3, 0.01)
     url, body = sg.fetch(f"http://shop.example:{port}/p", sg.PAGE_TYPES, 2.0, 1000)
     assert body == b"xxx"
+
+
+def test_photos_are_decoded_off_the_event_loop() -> None:
+    """Security audit 9 Dec 2026: a tiny, highly compressed picture decoded inside the async
+    handler held the one event loop for about a second. read_photos now decodes in a worker
+    thread; a ticker on the loop keeps running meanwhile."""
+    import asyncio
+    import io as _io
+    import threading as th
+
+    from PIL import Image
+    from starlette.datastructures import UploadFile
+
+    buf = _io.BytesIO()
+    Image.new("L", (3000, 3000), 128).save(buf, "PNG", optimize=True)
+    seen: list[str] = []
+    real = sg.photo_png
+
+    def spy(data: bytes) -> bytes:
+        seen.append(th.current_thread().name)
+        return real(data)
+
+    async def main() -> float:
+        gaps: list[float] = []
+        stop = False
+
+        async def tick() -> None:
+            last = time.monotonic()
+            while not stop:
+                await asyncio.sleep(0.005)
+                now = time.monotonic()
+                gaps.append(now - last)
+                last = now
+
+        t = asyncio.create_task(tick())
+        await asyncio.sleep(0.02)
+        up = UploadFile(_io.BytesIO(buf.getvalue()), filename="p.png")
+        out = await sg.read_photos({"suggest.photo_max_bytes": 10_000_000}, [up])
+        stop = True
+        await t
+        assert out and out[0][:8] == b"\x89PNG\r\n\x1a\n"
+        return max(gaps)
+
+    orig = sg.photo_png
+    sg.photo_png = spy
+    try:
+        worst = asyncio.run(main())
+    finally:
+        sg.photo_png = orig
+    assert seen and seen[0] != th.main_thread().name  # decoded in a worker thread
+    assert worst < 0.2  # the loop kept ticking

@@ -1383,7 +1383,9 @@ def install(app: FastAPI, store: Any) -> None:
             raise HTTPException(400, f"send 1 to {most} pictures")
         limit = int(float(params["desk.picture_max_mb"]) * MB)
         datas = [await f.read(limit + 1) for f in files]  # one byte more shows "too big"
-        return {"pictures": [save_picture(d, data, params) for data in datas]}
+        from coverapi.decode import off_loop
+
+        return {"pictures": [await off_loop(save_picture, d, data, params) for data in datas]}
 
     @app.get("/api/desk/{model_id}/correct")
     def correct_view(model_id: str, request: Request) -> dict[str, Any]:
