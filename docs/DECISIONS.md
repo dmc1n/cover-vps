@@ -6602,3 +6602,60 @@ zou in de arrangement als voorstel/dropdown naar voren moeten komen".
 be in a zip set. The four saved zip sets on 9 Dec (S46 only, Aspen/Kota) all stay valid. A set
 saved before has no `family`; it is read from its members.
 
+
+## ADR-171 — Security audit run-1: eleven confirmed findings fixed, three leads for the owner (9–10 Dec 2026)
+
+**Context.** The owner asked for Cloudflare's security-audit skill
+(github.com/cloudflare/security-audit-skill @ c1c8a8c) on the whole installation. Run-1 used the
+standard profile with a budget of 60 agents (58 used). Recon, 3 hunter waves over 36 coverage
+units, clean final critics, independent verification of every candidate (Phase 3) and of every
+final record (Phase 5). All local checks ran in a network-less, read-only docker sandbox with
+dummy data. Results: 11 confirmed (2 medium, 9 low), 3 needs validation, 0 critical or high.
+Outputs: ~/security-audit-skill/cover-pattern-engine/run-1 (REPORT.md, FINDINGS-DETAIL.md,
+NEEDS-VALIDATION.md, findings.json, coverage-ledger.json; host-check.md is the owner-approved
+read-only host check, kept outside the skill's records).
+
+**Decision: fixed in code, each with a regression test.**
+1. *Stock-cover prices* (medium, B2B; low, shop): a stock cover is priced from its own record only
+   (`match.stock_fields`: the card's sizes and its chairs flag, vents on). The caller's sizes are
+   never merged in. This covers the shop, B2B and the agent API (order link, cover facts, preview).
+2. *Suggest URL fetch* (medium): `fetch` enforces suggest.fetch_timeout_s for the whole exchange. A
+   watchdog shuts the hop's socket down at the deadline, so a slow page no longer holds a worker
+   thread.
+3. *Photo decoding* (low): uploaded pictures are decoded off the event loop, at most two at once
+   (`coverapi.decode.off_loop`). This applies to the shop and agent suggest, order sources, Desk
+   pictures and question pictures.
+4. *Workshop prices* (low): `security.colleague()` treats the workshop login as anonymous at the
+   closed shop, agent API/MCP, dealer embed and B2B gates (ADR-128/164).
+5. *CMS publish* (low): GET /api/admin/cms returns the draft's `revision`, and Publish must send
+   it back: a draft changed since is refused with 409. Model-proposed values keep the shape of
+   CONTENT_DEFAULTS (`check_shape`). The OS-level `cover-site` CLI still publishes unbound
+   (operator).
+6. *B2B links of a deactivated person* (low): deactivation deletes the person's one-time links,
+   and redemption requires an active user.
+7. *Desk 'not produced'* (low): only takes a produced cover back. On a rejected or waiting cover
+   it is refused instead of approving it. `grandfather_fingerprint` is unchanged: the migrations
+   rely on it, and the live data has no approval without a time and an approver (0 of 132,
+   checked read-only).
+8. *Desk approval binding* (low): the card (and an order's queue item) carries the cut
+   fingerprint, and the page sends it with an approve. A cut rebuilt since is refused with 409.
+   The field is optional in the API (scripts, tests, e2e): a deliberate approver who omits it
+   gains nothing they lacked.
+9. *finished.json* (low): it follows the cutting file's rules. Viewers never get it; the workshop
+   gets it only where the Desk approved the cut (current file and revisions).
+10. *Own-reference comparison* (low): it runs in a `coverapi.limited` child (`coverapi.reference_run`,
+    job limits, one at a time), no longer on a thread of the web server.
+
+**Leads (needs validation) and what was done.**
+- *Tokens in access logs*: Caddy now redacts /confirm/ and /checkout/ tokens too, and the app runs
+  uvicorn with access_log=False. The **live /etc/caddy/Caddyfile must be reinstalled** at the
+  release; it also lags the repo for /go/ redaction and the v2 suggest body limit (host-check.md).
+- *B2B reset link from Host*: not reachable live, because the shop `domain` setting is set. It
+  stays a lead in case that setting is ever cleared.
+- *Rounds agent*: Desk history now records the author's role, and desk_open_remarks.py shows it
+  (looked up by name for older entries). daily.md acts on code, config or release only for an
+  editor's or admin's remark; anything else is a report plus a question. Prompt-level only: the
+  weekly round still acts on web content (an owner question, see docs/QUESTIONS.md).
+
+**Consequences.** The full suite is green (1371). Hardening notes from the hunters are in REPORT.md
+§6. They are not findings and are not all done.
