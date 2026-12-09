@@ -1304,6 +1304,7 @@ export function Website({ canPublish = true }: { canPublish?: boolean }) {
     history: string[];
     preview: string;
     changed: boolean;
+    revision: string;
   } | null>(null);
   const [msg, setMsg] = useState("");
   const load = () =>
@@ -1314,6 +1315,7 @@ export function Website({ canPublish = true }: { canPublish?: boolean }) {
           history: r.history,
           preview: r.preview,
           changed: JSON.stringify(r.draft) !== JSON.stringify(r.live),
+          revision: r.revision,
         }),
       )
       .catch((e) => setMsg(String(e)));
@@ -1406,10 +1408,15 @@ export function Website({ canPublish = true }: { canPublish?: boolean }) {
               disabled={!state.changed || !canPublish}
               title={canPublish ? undefined : "An admin publishes the draft"}
               onClick={async () => {
-                const r = await shopAdmin.publish();
-                setMsg(
-                  `Published; the previous version (${r.previous_version}) is kept.`,
-                );
+                try {
+                  const r = await shopAdmin.publish(state.revision);
+                  setMsg(
+                    `Published; the previous version (${r.previous_version}) is kept.`,
+                  );
+                } catch (e) {
+                  // someone changed the draft since this page showed it: look again
+                  setMsg(String((e as Error).message ?? e));
+                }
                 load();
               }}
             >

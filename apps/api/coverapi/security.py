@@ -166,6 +166,17 @@ class PublicUrlRequest(BaseModel):
     url: str
 
 
+def colleague(auth: Auth, request: Request) -> bool:
+    """A studio session that counts as a colleague on the open surfaces (the closed shop, the
+    agent API and MCP, the dealer embed's demo sites, the B2B gate): any active studio login
+    but the workshop's, which sees no prices (ADR-128/164; security audit 9 Dec 2026: it got
+    them from /api/shop/quote and /api/v2/quote). The workshop is anonymous there."""
+    from coverapi.auth import WORKSHOP
+
+    user = auth.session_user(request.cookies.get(SESSION_COOKIE))
+    return user is not None and user.role != WORKSHOP
+
+
 def current_user(request: Request) -> User:
     user: User | None = getattr(request.state, "user", None)
     if user is None:

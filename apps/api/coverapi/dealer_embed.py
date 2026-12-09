@@ -597,7 +597,7 @@ def install(app: FastAPI, auth: Any, data: Path, store: Any) -> None:  # noqa: C
     from coverapi import mailer, prices
     from coverapi import shipping as delivery
     from coverapi.ratelimit import quote_cap, visitor_key
-    from coverapi.security import SESSION_COOKIE, _address, env_value, require
+    from coverapi.security import _address, colleague, env_value, require
     from coverapi.shop import (
         SHOP_DEFAULTS,
         SHOP_SETTING,
@@ -621,7 +621,7 @@ def install(app: FastAPI, auth: Any, data: Path, store: Any) -> None:  # noqa: C
         return shop_merged(SHOP_DEFAULTS, auth.setting(SHOP_SETTING, {}) or {})
 
     def staff(request: Request) -> bool:
-        return auth.session_user(request.cookies.get(SESSION_COOKIE)) is not None
+        return colleague(auth, request)  # any studio login but the workshop's (ADR-128)
 
     def embed_on(request: Request) -> bool:
         """The live shop after the owner's go, the preview website, a colleague."""

@@ -21,6 +21,9 @@ def app(tmp_path: Path, monkeypatch: Any) -> Any:
     monkeypatch.setattr(compare, "double_check", lambda kind, res, ref, model: {
         "deepseek": {"verdict": "agrees", "same": True, "summary": "fine"},
         "gemini": {"same": True, "score": 95}, "outcome": "agreed: same"})  # fmt: skip
+    from coverapi import own_reference
+
+    monkeypatch.setattr(own_reference, "IN_CHILD", False)  # the stubs live in this process
     a = create_app(tmp_path / "data", login_required=False)
     d = a.state.store.models / "box-1"
     d.mkdir(parents=True)
@@ -97,3 +100,24 @@ def test_a_pdf_reference_has_its_sizes_found(app: Any, tmp_path: Path, monkeypat
 def test_other_files_are_refused(app: Any) -> None:
     r = TestClient(app).post("/api/models/box-1/reference", files={"file": ("x.docx", b"x")})
     assert r.status_code == 400
+
+
+def test_a_reference_is_parsed_in_a_child_process_never_the_server(
+    app: Any, monkeypatch: Any
+) -> None:
+    """Security audit 9 Dec 2026: a reference was parsed on a thread of the web server, without
+    the job limits; a few KB of crafted STEP could grow to gigabytes there. It is parsed in a
+    `coverapi.limited` child now: a broken file ends that child and the page says so. (A broken
+    file, so no AI double check runs: no network from a test.)"""
+    import os
+
+    from coverapi import own_reference
+
+    monkeypatch.setattr(own_reference, "IN_CHILD", True)
+    c = TestClient(app)
+    r = c.post("/api/models/box-1/reference",
+               files={"file": ("broken.stl", b"solid x\nfacet nonsense\nendsolid\n")})  # fmt: skip
+    assert r.status_code == 200, r.text
+    sf = _wait(c, "surface")["compare"]["surface"]
+    assert sf.get("error")  # refused, never a crash of the server
+    assert own_reference.LAST_PID[0] not in (0, os.getpid())  # parsed in a child process

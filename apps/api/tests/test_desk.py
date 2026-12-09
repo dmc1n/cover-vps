@@ -406,7 +406,20 @@ def test_remarks_and_studio_changes_in_the_queue(app: Any, tmp_path: Path) -> No
         assert rows == opened
 
     same_as_script()
+    # the author's role goes with the remark: the rounds act only on an editor's or an admin's
+    # (security audit 9 Dec 2026); an entry from before has it looked up by name
+    [row] = [r for r in mod.open_remarks(models) if r["model"] == "drawing-c"]
+    assert row["remarks"][-1]["role"] == "editor"
     d = models / "drawing-c"
+    st = desk.state(d)
+    st["history"][-1].pop("role")
+    desk._write(d / "desk.json", st)
+    roles = mod.roles_by_name(tmp_path / "data" / "app.db")
+    assert roles["Rens de Vries"] == "editor"
+    [row] = [r for r in mod.open_remarks(models, roles) if r["model"] == "drawing-c"]
+    assert row["remarks"][-1]["role"] == "editor"
+    [row] = [r for r in mod.open_remarks(models) if r["model"] == "drawing-c"]
+    assert row["remarks"][-1]["role"] == "unknown"
     st = desk.state(d)
     st["history"].append({"action": "reopen", "by": "Claude", "time": time.time() + 1})
     desk._write(d / "desk.json", st)
@@ -437,3 +450,35 @@ def test_a_failed_regression_snapshot_never_blocks_the_approval(
     assert r.status_code == 200 and r.json()["status"] == "approved"
     assert not (tmp_path / "data" / "regression" / "drawing-d.json").exists()
     assert "regression snapshot of drawing-d not written" in caplog.text
+
+
+def test_an_approval_is_for_the_cut_that_was_shown_and_unproduce_only_takes_back_produced(
+    app: Any, tmp_path: Path
+) -> None:
+    """Security audit 9 Dec 2026. (1) The card names its cut fingerprint and the page sends it
+    with an approve: a cut rebuilt after the card was opened is refused (409), not approved
+    unseen. (2) 'Not produced' only takes a produced cover back; on a rejected cover it is
+    refused and the DXF stays locked (it used to approve it, fingerprint and all)."""
+    rens, vera = login(app, "rens"), login(app, "vera")
+    models = tmp_path / "data" / "models"
+    seen = rens.get("/api/desk/drawing-a").json()["cut"]
+    assert seen
+    (models / "drawing-a" / "cut.dxf").write_text("0\nSECTION\nREBUILT\nEOF\n")
+    r = rens.post("/api/desk/drawing-a", json={"action": "approve", "cut": seen})
+    assert r.status_code == 409 and "look again" in r.json()["detail"]
+    assert vera.get("/api/models/drawing-a/files/cut.dxf").status_code == 403
+    now = rens.get("/api/desk/drawing-a").json()["cut"]
+    assert now != seen
+    r = rens.post("/api/desk/drawing-a", json={"action": "approve", "cut": now})
+    assert r.status_code == 200, r.text
+    # un-produce on a rejected cover: refused, nothing approved, the DXF stays locked
+    login(app, "rick").post("/api/desk/drawing-b", json={"action": "reject", "reasons": [],
+                                                         "text": "wrong shape"})  # fmt: skip
+    r = rens.post("/api/desk/drawing-b", json={"action": "produced", "done": False})
+    assert r.status_code == 409
+    assert rens.get("/api/desk/drawing-b").json()["desk"]["status"] == "rejected"
+    assert vera.get("/api/models/drawing-b/files/cut.dxf").status_code == 403
+    # on a produced cover it still takes the mark back
+    assert rens.post("/api/desk/drawing-a", json={"action": "produced"}).status_code == 200
+    r = rens.post("/api/desk/drawing-a", json={"action": "produced", "done": False})
+    assert r.status_code == 200 and r.json()["status"] == "approved"

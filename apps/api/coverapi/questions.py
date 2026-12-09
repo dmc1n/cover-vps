@@ -800,7 +800,9 @@ def install(app: FastAPI, auth: Any, root: Path, models_dir: Path) -> None:
             raise HTTPException(400, f"send 1 to {most} pictures")
         limit = int(float(p["desk.picture_max_mb"]) * MB)
         datas = [await f.read(limit + 1) for f in files]
-        return {"pictures": [save_picture(root, qid, d, p) for d in datas]}
+        from coverapi.decode import off_loop
+
+        return {"pictures": [await off_loop(save_picture, root, qid, d, p) for d in datas]}
 
     @app.post("/api/questions/{qid}/answer")
     def questions_answer(qid: int, a: AnswerIn, request: Request) -> dict[str, Any]:

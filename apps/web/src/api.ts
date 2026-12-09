@@ -658,14 +658,16 @@ export const shopAdmin = {
         live: Record<string, unknown>;
         history: string[];
         preview: string;
+        revision: string;
       }>(r),
     ),
   command: (text: string) =>
     send("POST", "/api/admin/cms/command", { text }).then((r) =>
       json<{ summary: string; changes: { path: string; value: unknown }[] }>(r),
     ),
-  publish: () =>
-    send("POST", "/api/admin/cms/publish").then((r) =>
+  // the draft revision the admin checked: a draft changed since is refused (security audit)
+  publish: (revision: string) =>
+    send("POST", "/api/admin/cms/publish", { revision }).then((r) =>
       json<{ previous_version: string }>(r),
     ),
   discard: () =>

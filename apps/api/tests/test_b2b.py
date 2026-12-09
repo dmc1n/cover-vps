@@ -135,6 +135,12 @@ def test_b2b_prices_are_ex_vat_from_the_b2b_list_and_fixed_prices_win(app: Any) 
     stock = {"product": "dining_set", "stock_model": "suns-dining-table-a-240", "rain": False}
     listed = dealer.post("/api/b2b/quote", json=stock).json()
     assert listed["price"]["source"] == "list" and listed["stock"]["name"]
+    # a stock cover is priced from its own record only (security audit 9 Dec 2026, ADR-171)
+    for extra in ({"chairs": False}, {"chairs": True}, {"table_height_cm": 60}):
+        t = dealer.post("/api/b2b/quote", json={**stock, "sizes": extra}).json()
+        assert t["price"]["unit_eur"] == listed["price"]["unit_eur"], extra
+    no_vents = dealer.post("/api/b2b/quote", json={**stock, "vents": False}).json()
+    assert no_vents["price"]["unit_eur"] == listed["price"]["unit_eur"] and no_vents["vents"]
     r = admin.put(f"/api/admin/b2b/companies/{cid}",
                   json={"fixed": {"suns-dining-table-a-240": 123.0, "balloon": 9.0}})  # fmt: skip
     assert r.status_code == 200, r.text
@@ -414,6 +420,18 @@ def test_a_scene_only_for_its_own_company_and_a_link_used_once(app: Any) -> None
     with pytest.raises(HTTPException) as again:
         store.set_password(token, "a-third-long-dealer-password")
     assert again.value.status_code == 400
+    # a person deactivated with a link outstanding can no longer use it (security audit, 9 Dec
+    # 2026): no password, no session, the link gone with the sessions
+    pending = store.token(uid, "reset")
+    store.change_user(uid, {"active": False})
+    with pytest.raises(HTTPException) as off:
+        store.token_user(pending)
+    assert off.value.status_code == 400
+    redeem = {"password": "a-fourth-long-dealer-pw"}
+    assert TestClient(app).post(f"/api/b2b/token/{pending}", json=redeem).status_code == 400
+    store.change_user(uid, {"active": True})
+    with pytest.raises(HTTPException):
+        store.token_user(pending)  # deleted, not merely paused
     for _ in range(5):
         with pytest.raises(HTTPException):
             store.check("inkoop@dealer.example", "wrong", "203.0.113.9")

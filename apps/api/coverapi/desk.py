@@ -103,6 +103,9 @@ class Action(BaseModel):
     pictures: list[str] = []  # names returned by POST /api/desk/{id}/pictures (ADR-096)
     # with a fit: what was measured on the sewn cover, mm per check-list key (ADR-111)
     measured: dict[str, float] = {}
+    # with an approve: the cut fingerprint the approver reviewed (security audit 9 Dec 2026):
+    # an approval is for the cutting file that was looked at, not whatever is on disk at the click
+    cut: str | None = None
 
 
 # ---- state ----------------------------------------------------------------------------------
@@ -311,6 +314,9 @@ def brief(d: Path) -> dict[str, Any]:
         # a shop order's cover sent to production: first in the queue, approved with one
         # click (ADR-128); `built`: its cutting file exists, so the click can approve it
         "order": order and {k: order.get(k) for k in ("order", "b2b", "by", "time")},
+        # an order's one-click approval names the cut it is for (only these: hashing every
+        # cutting file on each queue load would be slow; security audit 9 Dec 2026)
+        "cut": cut_fingerprint(d) if order else None,
         "built": (d / "cut.dxf").is_file(),
         "priority": list(priority(st["status"], c.get("outcome"), sc["avg"], bool(order))),
         "updated": (d / "cover.png").stat().st_mtime if (d / "cover.png").is_file() else None,
@@ -786,6 +792,8 @@ def apply(d: Path, a: Action, user: Any, learning: Path) -> dict[str, Any]:
         _refuse_approved(d, state(d))
         # every cover: the approval is for its cutting file (ADR-120, ADR-128)
         cut_before = cut_fingerprint(d)
+        if a.cut is not None and cut_before is not None and a.cut != cut_before:
+            raise HTTPException(409, "the cutting file changed since you opened it: look again")
         if cut_before is None:
             raise HTTPException(
                 400,
@@ -806,7 +814,11 @@ def apply(d: Path, a: Action, user: Any, learning: Path) -> dict[str, Any]:
             st = state(d)
             before = {k: v for k, v in st.items() if k != "history"}
             now = time.time()
+            # the author's role with every entry: the rounds treat a workshop remark as a report,
+            # never a change request (security audit 9 Dec 2026)
             entry: dict[str, Any] = {"action": a.action, "by": who, "time": now}
+            if role := getattr(user, "role", None):
+                entry["role"] = role
             if a.action == "approve":
                 _refuse_approved(d, st)
                 cut = cut_fingerprint(d)
@@ -891,7 +903,9 @@ def _act(
         if a.done:
             st["status"] = "produced"
             st["produced"] = {"by": who, "time": now}
-        else:
+        else:  # take back a produced mark only (security audit 9 Dec 2026): never an approval
+            if st["status"] != "produced":
+                raise HTTPException(409, "not marked produced: nothing to take back")
             st["status"] = "approved"
             st.pop("produced", None)
         entry["done"] = a.done
@@ -1336,6 +1350,7 @@ def install(app: FastAPI, store: Any) -> None:
             "product_list": products_card(d),
             "pages": pages,
             "dxf_ok": dxf_allowed(d, Registry.load(None).resolve()),
+            "cut": cut_fingerprint(d),  # sent back with an approve (security audit 9 Dec 2026)
             # the members, their places and the plan (ADR-115)
             "arrangement_info": arrangement_card(d, Path(store.models))
             if is_arrangement(d)
@@ -1383,7 +1398,9 @@ def install(app: FastAPI, store: Any) -> None:
             raise HTTPException(400, f"send 1 to {most} pictures")
         limit = int(float(params["desk.picture_max_mb"]) * MB)
         datas = [await f.read(limit + 1) for f in files]  # one byte more shows "too big"
-        return {"pictures": [save_picture(d, data, params) for data in datas]}
+        from coverapi.decode import off_loop
+
+        return {"pictures": [await off_loop(save_picture, d, data, params) for data in datas]}
 
     @app.get("/api/desk/{model_id}/correct")
     def correct_view(model_id: str, request: Request) -> dict[str, Any]:

@@ -532,7 +532,7 @@ def agent_on(auth: Any, request: Request) -> bool:
     """The agent API answers here: the shop setting `agent_api_enabled` (the live shop, after the
     owner's go), the preview website (preview.<domain> through the Worker's key, as the
     barbecues, ADR-119), or a logged-in colleague trying it on the studio."""
-    from coverapi.security import SESSION_COOKIE
+    from coverapi.security import colleague
     from coverapi.shop import SHOP_DEFAULTS, SHOP_SETTING, merged, preview_site
 
     s = merged(SHOP_DEFAULTS, auth.setting(SHOP_SETTING, {}) or {})
@@ -540,7 +540,7 @@ def agent_on(auth: Any, request: Request) -> bool:
         return True
     if preview_site(auth, request):  # x-site-host: Caddy rewrites X-Forwarded-Host
         return True
-    return auth.session_user(request.cookies.get(SESSION_COOKIE)) is not None
+    return colleague(auth, request)  # any studio login but the workshop's (ADR-128)
 
 
 def site_root(auth: Any, request: Request) -> str:
@@ -1014,7 +1014,7 @@ def install(app: FastAPI, auth: Any, data: Path, store: Any) -> FastAPI:  # noqa
         with_price: bool = True,
     ) -> dict[str, Any]:
         product = card["kind"]
-        fields = mt.fields_for(product, card["size_cm"])
+        fields = mt.stock_fields(product, card)
         api = api_root(auth, request)
         out: dict[str, Any] = {
             "code": card["model_id"],
@@ -1335,7 +1335,7 @@ def install(app: FastAPI, auth: Any, data: Path, store: Any) -> FastAPI:  # noqa
                     "Send the kind the cover is for.",
                     "kind",
                 )
-            fields = {**fields, **mt.fields_for(card["kind"], card["size_cm"])}
+            fields = mt.stock_fields(card["kind"], card)  # its own record only (ADR-171)
         else:
             kind, spec, fields, assumed = furniture_fields(req)
         check_product(spec, kind, request)
@@ -1478,7 +1478,7 @@ def install(app: FastAPI, auth: Any, data: Path, store: Any) -> FastAPI:  # noqa
     @sub.get("/covers/{code}/preview.glb", summary="A cover's 3D preview (glTF binary)")
     def cover_glb(code: str, request: Request) -> Response:
         card = cover_card(code, request)
-        sizes = mt.fields_for(card["kind"], card["size_cm"])
+        sizes = mt.stock_fields(card["kind"], card)
         body = glb(card["kind"], json.dumps(sizes, sort_keys=True))
         return Response(
             body, media_type="model/gltf-binary", headers={"Cache-Control": "public, max-age=3600"}

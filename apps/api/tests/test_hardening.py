@@ -511,3 +511,19 @@ def test_a_crafted_traceparent_does_not_stall_the_mcp_server() -> None:
     start = time.perf_counter()
     TraceContextTextMapPropagator().extract({"traceparent": evil})
     assert time.perf_counter() - start < 0.5
+
+
+def test_the_access_log_keeps_no_bearer_token_in_a_url() -> None:
+    """Security audit 9 Dec 2026: the Caddy filter missed the dealer embed's confirm and checkout
+    links, and the app's own uvicorn access log wrote every URL, tokens included, to the
+    journal. Every token route is redacted now and the app logs no access lines itself."""
+    text = (REPO / "deploy" / "Caddyfile").read_text()
+    m = re.search(r'request>uri regexp "(.+)" "\$\{1\}REDACTED"', text)
+    assert m
+    rx = re.compile(m.group(1).replace("\\\\", "\\"))
+    for path in ("/embed/v1/confirm/SECRET", "/embed/v1/checkout/SECRET", "/api/shop/order/SECRET",
+                 "/shop/fit/SECRET", "/api/v2/go/SECRET", "/shop/b2b/reset/SECRET",
+                 "/shop/?preview=SECRET"):  # fmt: skip
+        assert "SECRET" not in rx.sub(r"\1REDACTED", path), path
+    src = (REPO / "apps" / "api" / "coverapi" / "main.py").read_text()
+    assert "access_log=False" in src

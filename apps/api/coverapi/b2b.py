@@ -422,8 +422,9 @@ class Store:
             if "active" in changes:
                 db.execute("UPDATE b2b_users SET active=? WHERE id=?",
                            (int(bool(changes["active"])), uid))  # fmt: skip
-                if not changes["active"]:
+                if not changes["active"]:  # every credential of the person goes (security audit)
                     db.execute("DELETE FROM b2b_sessions WHERE user_id=?", (uid,))
+                    db.execute("DELETE FROM b2b_tokens WHERE user_id=?", (uid,))
             if "name" in changes:
                 db.execute("UPDATE b2b_users SET name=? WHERE id=?", (changes["name"], uid))
 
@@ -445,7 +446,8 @@ class Store:
     def token_user(self, token: str) -> tuple[dict[str, Any], str]:
         with self._db() as db:
             row = db.execute(
-                "SELECT * FROM b2b_tokens WHERE token_hash=? AND used=0 AND expires>?",
+                "SELECT t.* FROM b2b_tokens t JOIN b2b_users u ON u.id = t.user_id "
+                "WHERE t.token_hash=? AND t.used=0 AND t.expires>? AND u.active=1",
                 (_h(token), time.time()),
             ).fetchone()
         if row is None:
@@ -461,7 +463,8 @@ class Store:
         with self._lock, self._db() as db:
             # the link is used once: whoever marks it used first sets the password (ADR-123)
             taken = db.execute(
-                "UPDATE b2b_tokens SET used=1 WHERE token_hash=? AND used=0 AND expires>?",
+                "UPDATE b2b_tokens SET used=1 WHERE token_hash=? AND used=0 AND expires>? "
+                "AND user_id IN (SELECT id FROM b2b_users WHERE active=1)",
                 (_h(token), time.time()),
             ).rowcount
             if taken != 1:
@@ -774,7 +777,7 @@ def install(app: FastAPI, auth: Any, data: Path, store: Any) -> None:  # noqa: C
     from coverengine.errors import CoverError
 
     from coverapi import mailer, match_list, prices
-    from coverapi.security import SESSION_COOKIE, _address, _https, require
+    from coverapi.security import _address, _https, colleague, require
     from coverapi.shop import (
         SHOP_DEFAULTS,
         SHOP_SETTING,
@@ -854,7 +857,7 @@ def install(app: FastAPI, auth: Any, data: Path, store: Any) -> None:  # noqa: C
             return await call_next(request)
         s = merged(SHOP_DEFAULTS, auth.setting(SHOP_SETTING, {}) or {})
         if s["website_link"].get("closed") and not link_ok(auth, request):
-            if auth.session_user(request.cookies.get(SESSION_COOKIE)) is None:
+            if not colleague(auth, request):  # the workshop sees no prices (ADR-128)
                 return JSONResponse({"detail": "the shop is on the website"}, status_code=403)
         if request.method in ("POST", "PUT", "PATCH", "DELETE"):
             origin = request.headers.get("origin")
@@ -1056,8 +1059,8 @@ def install(app: FastAPI, auth: Any, data: Path, store: Any) -> None:  # noqa: C
             stock = mt.card(store.models / req.stock_model, None, match_list.for_data(data), p)
             if stock is None or stock["kind"] != req.product:
                 raise HTTPException(400, "this cover is not in our range for this furniture")
-            sizes = {**req.sizes, **mt.fields_for(req.product, stock["size_cm"])}
-        given = {**sizes, "vents": req.vents, "colour": req.colour}
+            sizes = mt.stock_fields(req.product, stock)  # its own record only (ADR-171)
+        given = {**sizes, "vents": True if stock else req.vents, "colour": req.colour}
         try:
             full = q.proposal(req.product, given, p, ps)
             rain = q.rain_check(req.product, given, p, ps) if req.rain and not stock else None
