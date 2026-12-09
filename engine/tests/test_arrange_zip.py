@@ -53,6 +53,8 @@ def write_model(models: Path, model_id: str, sloped: bool = False) -> None:
     ]
     (d / "finished.json").write_text(json.dumps({"pieces": [], "openings": ops}))
     (d / "model.json").write_text(json.dumps({"size_mm": [W, D, H]}))
+    # one family, so they zip (a cover without a group zips to none, 9 Dec 2026)
+    (d / "cover.json").write_text(json.dumps({"format_version": 1, "zip_groups": ["box"]}))
 
 
 @pytest.fixture()
@@ -206,7 +208,7 @@ def test_the_zip_set_group_is_read_live_from_cover_json(models: Path) -> None:
     for o in fin["openings"]:
         o["group"] = "baked"  # an export from before: never read
     (models / "box-y" / "finished.json").write_text(json.dumps(fin))
-    assert {o["group"] for o in ar.openings_of(models, "box-y")} == {""}
+    assert {o["group"] for o in ar.openings_of(models, "box-y")} == {"box"}  # live, not baked
     a = ar.Member("box-z")
     b = ar.zip_snap(models, [a, ar.Member("box-y", W + 150, 0)], 1, P)
     _group(models, "box-z", "aspen")
@@ -216,9 +218,9 @@ def test_the_zip_set_group_is_read_live_from_cover_json(models: Path) -> None:
     _group(models, "box-y", "aspen")
     [c] = ar.zip_connections(models, [a, b], P)["connections"]
     assert "connector" in c
-    (models / "box-y" / "cover.json").unlink()  # no group: matches any
+    (models / "box-y" / "cover.json").unlink()  # no group: zips to none (9 Dec 2026)
     [c] = ar.zip_connections(models, [a, b], P)["connections"]
-    assert "connector" in c
+    assert "without a zip-set group" in c["refused"]
 
 
 def test_a_cover_in_several_zip_set_groups_zips_to_any_cover_sharing_one(models: Path) -> None:
@@ -244,4 +246,44 @@ def test_a_cover_in_several_zip_set_groups_zips_to_any_cover_sharing_one(models:
     assert "groups aspen/kota/portofino and teak differ" in c["refused"]
     cover("box-y", {"zip_groups": [], **legacy})
     [c] = ar.zip_connections(models, [a, b], P)["connections"]
-    assert "connector" in c  # an empty list: no group (the legacy scalar is not read)
+    assert "without a zip-set group" in c["refused"]  # an empty list: no group, the legacy
+    # scalar not read
+
+
+def test_a_zip_set_is_one_family(models: Path) -> None:
+    """Owner, 9 Dec 2026: "als je een cover pakt van portofino moeten alleen covers in de family
+    naam portofino te koppelen zijn". The set's family is the group every member shares; a
+    member of another family, or of none, is refused when it is added and when it is saved."""
+    write_model(models, "porto-a")
+    write_model(models, "porto-b")
+    write_model(models, "vento-a")
+    write_model(models, "loose")
+
+    def groups(model_id: str, gs: list[str] | None) -> None:
+        f = models / model_id / "cover.json"
+        if gs is None:
+            f.unlink()
+        else:
+            f.write_text(json.dumps({"format_version": 1, "zip_groups": gs}))
+
+    groups("porto-a", ["portofino"])
+    groups("porto-b", ["portofino", "kota"])
+    groups("vento-a", ["vento"])
+    groups("loose", None)
+    a, b = ar.Member("porto-a"), ar.Member("porto-b", 5000, 0)
+    fam = ar.zip_family(models, [a, b])
+    assert fam == {"families": ["portofino"], "family": "portofino", "problem": ""}
+    assert ar.zip_family(models, [b])["families"] == ["portofino", "kota"]
+    assert ar.zip_family(models, [b], "kota")["family"] == "kota"
+    assert "not in family kota: porto-a" in ar.zip_family(models, [a, b], "kota")["problem"]
+    # another family, or none: refused when added, shown when placed, refused when saved
+    for other in ("vento-a", "loose"):
+        c = ar.Member(other, 9000, 0)
+        with pytest.raises(CoverError, match="one family"):
+            ar.zip_attach(models, [a, b, c], 2, P)
+        assert ar.zip_view(models, [a, c], P)["problem"]
+        with pytest.raises(CoverError, match="one family"):
+            ar.write_zip(models, "arr-mixed", "Mixed", [a, c], P)
+    b = ar.zip_attach(models, [a, b], 1, P)
+    doc = ar.write_zip(models, "arr-porto", "Porto", [a, b], P)
+    assert doc["family"] == "portofino" and doc["connectors"]

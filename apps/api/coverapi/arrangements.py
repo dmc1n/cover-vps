@@ -19,7 +19,13 @@
 - POST /api/arrangements/zip                 a zip set as placed now (ADR-169): with `snap`, that
                                              member put open side to open side on the nearest;
                                              the open sides, the connections made where two
-                                             touch and their double zippers (nothing written)
+                                             touch and their double zippers (nothing written);
+                                             its family (`families`, `family`, `problem`)
+- GET  /api/arrangements/zip-candidates      the covers with open sides by zip-set family, for
+                                             the page's family dropdown (9 Dec 2026)
+
+A zip set is one family (owner, 9 Dec 2026): every member shares the set's zip-set group, a
+cover without a group zips to none, and saving a set of mixed families is a 400.
 
 An arrangement's `kind` (ADR-169): "cover", one cover over every member (the default, and every
 arrangement made before), or "zip", each member keeps its own cover and the covers are zipped
@@ -72,6 +78,7 @@ class ArrangementIn(BaseModel):
     footprint: str | None = None  # follow | box | smooth (ADR-095); None: arrange.footprint
     # ADR-167; None keeps the arrangement's connections (checked again), [] removes them
     connections: list[ConnectionIn] | None = Field(default=None, max_length=50)
+    family: str | None = None  # a zip set's family (one per set, 9 Dec 2026); None: the shared one
 
 
 class ConnectionsIn(BaseModel):
@@ -87,6 +94,7 @@ class ZipIn(BaseModel):
     members: list[MemberIn] = Field(min_length=1, max_length=20)
     snap: int | None = None  # this member put open side to open side on the nearest
     attach: int | None = None  # this member, just added, put against a free open side
+    family: str | None = None  # the set's family when its members share more than one
 
 
 class SnapIn(BaseModel):
@@ -201,7 +209,7 @@ def install(app: FastAPI, store: Any, jobs: Any) -> None:
             elif body.attach is not None:
                 moved = ar.zip_attach(Path(store.models), members, body.attach, p)
                 members[body.attach] = moved
-            made = ar.zip_connections(Path(store.models), members, p)
+            made = ar.zip_view(Path(store.models), members, p, body.family)
         except CoverError as exc:
             raise HTTPException(400, str(exc)) from None
         return {"member": moved.__dict__ if moved else None, **made}
@@ -218,6 +226,32 @@ def install(app: FastAPI, store: Any, jobs: Any) -> None:
         except CoverError as exc:
             raise HTTPException(400, str(exc)) from None
         return {"default": str(params()["arrange.footprint"]), "options": options}
+
+    @app.get("/api/arrangements/zip-candidates")
+    def zip_candidates(request: Request) -> dict[str, Any]:
+        """The covers a zip set can take, by family (owner, 9 Dec 2026: a Portofino cover zips
+        to Portofino covers only): every cover with open sides and its zip-set groups, from
+        cover.json alone (cheap); `families` each group with its covers, for the page's
+        dropdown; `without` the covers with open sides but no group (they zip to none)."""
+        from coverapi.open_sides import zip_info
+
+        require(request, "view")
+        covers: list[dict[str, Any]] = []
+        root = Path(store.models)
+        for d in sorted(root.iterdir()) if root.is_dir() else []:
+            if not d.is_dir() or d.name.startswith("arr-"):
+                continue
+            info = zip_info(d)
+            if info:
+                covers.append({"model_id": d.name, "groups": info["groups"],
+                               "sides": info["sides"]})  # fmt: skip
+        fams: dict[str, list[str]] = {}
+        for c in covers:
+            for g in c["groups"]:
+                fams.setdefault(g, []).append(c["model_id"])
+        return {"covers": covers,
+                "families": [{"name": g, "covers": ids} for g, ids in sorted(fams.items())],
+                "without": [c["model_id"] for c in covers if not c["groups"]]}  # fmt: skip
 
     @app.get("/api/arrangements/{model_id}")
     def one(model_id: str, request: Request) -> dict[str, Any]:
@@ -306,10 +340,11 @@ def install(app: FastAPI, store: Any, jobs: Any) -> None:
                                 "kind is chosen when it is made")  # fmt: skip
         if body.kind == "zip":  # each member keeps its own cover: nothing to build (ADR-169)
             try:
-                made = ar.write_zip(Path(store.models), model_id, body.name, members, params())
+                made = ar.write_zip(Path(store.models), model_id, body.name, members, params(),
+                                   body.family)  # fmt: skip
             except CoverError as exc:
                 raise HTTPException(400, str(exc)) from None
-            keys = ("connections", "connectors", "open_sides")
+            keys = ("connections", "connectors", "open_sides", "family")
             return {"model_id": model_id, "kind": "zip", "job": None,
                     **{k: made[k] for k in keys}}  # fmt: skip
         footprint = body.footprint or str(params()["arrange.footprint"])

@@ -7386,3 +7386,9 @@ a.icon-btn.ws-file {
     user-select: none;
   }
 }
+.arrange-family {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+}

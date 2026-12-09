@@ -636,6 +636,9 @@ def zip_attach(models: Path, members: list[Member], i: int, params: Any) -> Memb
     mine = [p for p in placed if p.member == i]
     if not mine:
         raise CoverError(f"{members[i].model_id} has no open sides (features.connect_sides)")
+    fam = zip_family(models, members)
+    if fam["problem"]:  # one family per set (owner, 9 Dec 2026): never zipped on
+        raise CoverError(f"a zip set is one family: {fam['problem']}")
     tol = float(params["connect.touch_mm"])
 
     def touching(q: PlacedSide, r: PlacedSide) -> bool:
@@ -657,6 +660,30 @@ def zip_attach(models: Path, members: list[Member], i: int, params: Any) -> Memb
         if fits:
             return _put(models, members, i, fits[0], q, cache)
     return _put(models, members, i, mine[0], free[0], cache)
+
+
+def member_groups(models: Path, members: list[Member]) -> list[list[str]]:
+    """Each member's zip-set groups, read live from its cover.json (`connect.groups_of`)."""
+    from coverengine import connect
+
+    return [connect.groups_of(models / m.model_id) for m in members]
+
+
+def zip_family(models: Path, members: list[Member], wanted: str | None = None) -> dict[str, Any]:
+    """A zip set's family as its members stand (owner, 9 Dec 2026: one family per set):
+    `families` every member shares (the choice when there is more than one), `family` the one
+    it is (`wanted` when every member is in it) or "" with `problem` saying which member is off."""
+    from coverengine import connect
+
+    gs = member_groups(models, members)
+    out: dict[str, Any] = {"families": connect.set_families(gs), "family": "", "problem": ""}
+    if not members:
+        return out
+    try:
+        out["family"] = connect.set_family(gs, [m.model_id for m in members], wanted)
+    except ValueError as exc:
+        out["problem"] = str(exc)
+    return out
 
 
 def zip_connections(models: Path, members: list[Member], params: Any) -> dict[str, Any]:
@@ -703,19 +730,30 @@ def zip_connections(models: Path, members: list[Member], params: Any) -> dict[st
             "open_sides": sides}  # fmt: skip
 
 
+def zip_view(models: Path, members: list[Member], params: Any,
+             family: str | None = None) -> dict[str, Any]:  # fmt: skip
+    """`zip_connections` with the set's family (`zip_family`) beside: what the page shows."""
+    return {**zip_connections(models, members, params), **zip_family(models, members, family)}
+
+
 def write_zip(models: Path, model_id: str, name: str, members: list[Member],
-              params: Any) -> dict[str, Any]:  # fmt: skip
-    """A zip set's arrangement.json: the members (each keeps its own cover), their places and
-    the connections made where open sides touch. No furniture is joined and no cover built."""
+              params: Any, family: str | None = None) -> dict[str, Any]:  # fmt: skip
+    """A zip set's arrangement.json: the members (each keeps its own cover), their places, its
+    family (`zip_family`: every member in it, refused otherwise) and the connections made
+    where open sides touch. No furniture is joined and no cover built."""
     if not members:
         raise CoverError("an arrangement needs at least one member")
     for m in members:
         if not openings_of(models, m.model_id):
             raise CoverError(f"{m.model_id} has no open sides: a zip set needs covers with open "
                              "sides (features.connect_sides)")  # fmt: skip
+    fam = zip_family(models, members, family)
+    if fam["problem"]:
+        raise CoverError(f"a zip set is one family: {fam['problem']}")
     made = zip_connections(models, members, params)
     doc: dict[str, Any] = {
         "format_version": 1, "kind": "zip", "id": model_id, "name": name,
+        "family": fam["family"],
         "members": [{**asdict(m), "version": version(models, m.model_id)} for m in members],
         **made, "time": time.time(),
     }  # fmt: skip

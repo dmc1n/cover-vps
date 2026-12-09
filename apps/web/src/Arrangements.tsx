@@ -52,6 +52,16 @@ interface ZipView {
   open_sides: ZipSide[];
   connections: Connection[];
   connectors: { name: string; length_mm: number; sliders: number }[];
+  /** one family per set (owner, 9 Dec 2026): the groups every member shares, the one it is */
+  families?: string[];
+  family?: string;
+  problem?: string;
+}
+/** The covers a zip set can take, by family (GET /api/arrangements/zip-candidates). */
+interface ZipCandidates {
+  covers: { model_id: string; groups: string[]; sides: string[] }[];
+  families: { name: string; covers: string[] }[];
+  without: string[];
 }
 /** A zip set's price (GET /api/prices/set/<id>). */
 interface SetPrice {
@@ -375,6 +385,10 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
   // one cover over everything, or a zip set (ADR-169): its open sides, connections, price
   const [kind, setKind] = useState<"cover" | "zip">("cover");
   const [zipView, setZipView] = useState<ZipView | null>(null);
+  // the zip set's family: only covers of that family are offered (owner, 9 Dec 2026)
+  const [family, setFamily] = useState("");
+  const [cands, setCands] = useState<ZipCandidates | null>(null);
+  const [finding, setFinding] = useState(false); // the search box has the focus
   const [setPrice, setSetPrice] = useState<SetPrice | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{
@@ -426,20 +440,41 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
   // the plans to choose from, asked again a moment after the pieces stop moving
   const placement = JSON.stringify([members, settings.gap_mm]);
   // a zip set's open sides and connections as placed; also tells whether every member opens
-  const zipPlacement = JSON.stringify(members);
+  const zipPlacement = JSON.stringify([members, family]);
   useEffect(() => {
     if (!members.length) {
       setZipView(null);
       return;
     }
     const t = setTimeout(() => {
-      call<ZipView>("/api/arrangements/zip", { members })
-        .then(setZipView)
+      call<ZipView>("/api/arrangements/zip", {
+        members,
+        family: family || undefined,
+      })
+        .then((v) => {
+          setZipView(v);
+          // the set is the family its members share: chosen for you when there is one
+          if (kind === "zip" && v.family && !family) setFamily(v.family);
+        })
         .catch(() => setZipView(null));
     }, 400);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zipPlacement]);
+  useEffect(() => {
+    if (kind !== "zip" || cands) return;
+    call<ZipCandidates>("/api/arrangements/zip-candidates")
+      .then(setCands)
+      .catch(() => undefined);
+  }, [kind, cands]);
+  // the families the set can still be: any while empty, else those every member shares
+  const familyChoices =
+    !members.length || !zipView
+      ? (cands?.families.map((f) => f.name) ?? [])
+      : (zipView.families ?? []);
+  const groupsOf = (id: string) =>
+    cands?.covers.find((c) => c.model_id === id)?.groups ?? [];
+  const familyProblem = kind === "zip" ? (zipView?.problem ?? "") : "";
   const zipOk =
     members.length > 0 &&
     !!zipView &&
@@ -549,6 +584,10 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
     setMembers((ms) => ms.map((m, k) => (k === i ? { ...m, ...change } : m)));
 
   const add = (id: string) => {
+    if (kind === "zip" && !family) {
+      const gs = groupsOf(id);
+      if (gs.length === 1) setFamily(gs[0]); // more than one: chosen in the dropdown
+    }
     const right = pts.length ? box.x1 + 600 : 0;
     const added: Member = {
       model_id: id,
@@ -568,12 +607,13 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
       call<ZipView & { member: Member | null }>("/api/arrangements/zip", {
         members: next,
         attach: i,
+        family: family || undefined,
       })
         .then((r) => {
           if (r.member) update(i, r.member);
           setZipView(r);
         })
-        .catch(() => undefined);
+        .catch((e) => setMsg(String((e as Error).message ?? e)));
   };
   const snap = async () => {
     if (sel === null || sel === snapTo) return;
@@ -595,7 +635,7 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
     try {
       const r = await call<ZipView & { member: Member | null }>(
         "/api/arrangements/zip",
-        { members, snap: i },
+        { members, snap: i, family: family || undefined },
       );
       if (r.member) update(i, r.member);
       setZipView(r);
@@ -618,6 +658,7 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
         model_id: editing,
         gap_mm: settings.gap_mm,
         footprint: plan,
+        family: kind === "zip" ? family || undefined : undefined,
         connections:
           kind === "zip"
             ? undefined
@@ -651,8 +692,10 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
       members: Member[];
       footprint?: string;
       kind?: string;
+      family?: string;
       connections?: Connection[];
     }>(`/api/arrangements/${id}`);
+    setFamily(doc.family ?? ""); // one saved before 9 Dec 2026: read from its members
     setKind(doc.kind === "zip" ? "zip" : "cover"); // one made before ADR-169: one cover
     setConnections(doc.connections ?? []); // none in one made before ADR-167
     // arrangements made before ADR-095 have no choice stored: they were built smoothed, and
@@ -687,6 +730,7 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
       return;
     }
     setKind(k);
+    setFamily("");
     if (!editing) return;
     setFrom({ id: editing, kind });
     const was = name || "Arrangement";
@@ -734,10 +778,30 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
   };
   const shown: Connection[] =
     kind === "zip" ? (zipView?.connections ?? []) : connections;
-  const found =
-    search.length < 2
+  // a zip set offers only covers of its family (owner, 9 Dec 2026): all of them as suggestions
+  // once the family is known, the search narrowing them; before, only covers with a family
+  const zipPool =
+    kind !== "zip" || !cands
+      ? null
+      : new Set(
+          family
+            ? (cands.families.find((f) => f.name === family)?.covers ?? [])
+            : cands.covers
+                .filter((c) => c.groups.length)
+                .map((c) => c.model_id),
+        );
+  const q = search.toLowerCase();
+  const found = zipPool
+    ? models
+        .filter(
+          (m) =>
+            zipPool.has(m.id) &&
+            (q.length >= 2 ? m.id.includes(q) : !!family && finding),
+        )
+        .slice(0, family ? 40 : 12)
+    : q.length < 2
       ? []
-      : models.filter((m) => m.id.includes(search.toLowerCase())).slice(0, 12);
+      : models.filter((m) => m.id.includes(q)).slice(0, 12);
   const running =
     !!job && (job.status === "queued" || job.status === "running");
 
@@ -773,9 +837,10 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
           <button
             className={kind === "zip" ? "on" : ""}
             aria-pressed={kind === "zip"}
-            disabled={running || (!zipOk && kind !== "zip")}
+            // an empty one may start as a zip set: its family chosen first (9 Dec 2026)
+            disabled={running || (!!members.length && !zipOk && kind !== "zip")}
             title={
-              !zipOk && kind !== "zip"
+              !!members.length && !zipOk && kind !== "zip"
                 ? "Every member needs open sides (its cover page, Adjust)"
                 : editing && kind === "cover"
                   ? "A new zip set from these members (this arrangement stays)"
@@ -793,11 +858,42 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
+          {kind === "zip" && (
+            <label className="arrange-family" data-testid="zip-family">
+              Family{" "}
+              <select
+                value={family}
+                onChange={(e) => setFamily(e.target.value)}
+                disabled={!!members.length && familyChoices.length < 2}
+              >
+                <option value="">
+                  {members.length
+                    ? "— not one family —"
+                    : "— choose a family —"}
+                </option>
+                {familyChoices.map((f) => (
+                  <option key={f} value={f}>
+                    {f}
+                    {cands
+                      ? ` (${cands.families.find((x) => x.name === f)?.covers.length ?? 0})`
+                      : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <div className="arrange-find">
             <input
-              placeholder="Add a model: search the catalogue…"
+              placeholder={
+                kind === "zip" && family
+                  ? `Add a cover of the ${family} family…`
+                  : "Add a model: search the catalogue…"
+              }
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              onFocus={() => setFinding(true)}
+              // a moment, so a click on a suggestion lands before the list closes
+              onBlur={() => setTimeout(() => setFinding(false), 200)}
             />
             {found.length > 0 && (
               <ul>
@@ -1154,7 +1250,11 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
           )}
           <button
             className="primary"
-            disabled={!members.length || running || (kind === "zip" && !zipOk)}
+            disabled={
+              !members.length ||
+              running ||
+              (kind === "zip" && (!zipOk || !!familyProblem))
+            }
             onClick={() => build()}
           >
             <Icon name="run" />{" "}
@@ -1202,6 +1302,11 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
             />
           )}
           {note && <p className="muted">{note}</p>}
+          {familyProblem && (
+            <p className="error" data-testid="zip-family-problem">
+              One family per zip set: {familyProblem}
+            </p>
+          )}
           {msg && <p className="error">{msg}</p>}
         </section>
       </div>
