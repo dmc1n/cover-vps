@@ -1056,8 +1056,8 @@ def install(app: FastAPI, auth: Any, data: Path, store: Any) -> None:  # noqa: C
             stock = mt.card(store.models / req.stock_model, None, match_list.for_data(data), p)
             if stock is None or stock["kind"] != req.product:
                 raise HTTPException(400, "this cover is not in our range for this furniture")
-            sizes = {**req.sizes, **mt.fields_for(req.product, stock["size_cm"])}
-        given = {**sizes, "vents": req.vents, "colour": req.colour}
+            sizes = mt.stock_fields(req.product, stock)  # its own record only (ADR-171)
+        given = {**sizes, "vents": True if stock else req.vents, "colour": req.colour}
         try:
             full = q.proposal(req.product, given, p, ps)
             rain = q.rain_check(req.product, given, p, ps) if req.rain and not stock else None

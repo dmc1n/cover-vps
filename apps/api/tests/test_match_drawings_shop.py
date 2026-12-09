@@ -117,6 +117,12 @@ def test_an_approved_drawing_cover_is_offered_and_sold(app: Any) -> None:
     own = c.post("/api/shop/quote", json={"product": "dining_set", "sizes": {
         "table_length_cm": 340, "table_width_cm": 100, "table_height_cm": 86}}).json()  # fmt: skip
     assert q["price"]["cover_eur"] == round(own["price"]["cover_eur"] * 0.9, 2)  # stock rule
+    # its own record only (security audit 9 Dec 2026, ADR-171): a field the record does not
+    # set (chairs) cannot price the same stock cover as a smaller one
+    for extra in ({"chairs": False}, {**sizes, "chairs": False}, {"table_height_cm": 60}):
+        t = c.post("/api/shop/quote", json={"product": "dining_set", "sizes": extra,
+                                            "stock_model": "drawing-t1"}).json()  # fmt: skip
+        assert t["price"]["cover_eur"] == q["price"]["cover_eur"], extra
     ps = admin.get("/api/prices").json()["current"]
     ps["channels"]["b2c"]["fixed"] = {"drawing-t1": 999.0}
     admin.put("/api/prices/draft", json={"data": ps})

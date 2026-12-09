@@ -135,6 +135,12 @@ def test_b2b_prices_are_ex_vat_from_the_b2b_list_and_fixed_prices_win(app: Any) 
     stock = {"product": "dining_set", "stock_model": "suns-dining-table-a-240", "rain": False}
     listed = dealer.post("/api/b2b/quote", json=stock).json()
     assert listed["price"]["source"] == "list" and listed["stock"]["name"]
+    # a stock cover is priced from its own record only (security audit 9 Dec 2026, ADR-171)
+    for extra in ({"chairs": False}, {"chairs": True}, {"table_height_cm": 60}):
+        t = dealer.post("/api/b2b/quote", json={**stock, "sizes": extra}).json()
+        assert t["price"]["unit_eur"] == listed["price"]["unit_eur"], extra
+    no_vents = dealer.post("/api/b2b/quote", json={**stock, "vents": False}).json()
+    assert no_vents["price"]["unit_eur"] == listed["price"]["unit_eur"] and no_vents["vents"]
     r = admin.put(f"/api/admin/b2b/companies/{cid}",
                   json={"fixed": {"suns-dining-table-a-240": 123.0, "balloon": 9.0}})  # fmt: skip
     assert r.status_code == 200, r.text

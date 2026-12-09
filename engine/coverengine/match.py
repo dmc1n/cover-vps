@@ -129,6 +129,18 @@ def card(
     }
 
 
+def stock_fields(product: str, card: Mapping[str, Any]) -> dict[str, Any]:
+    """A stock cover's configurator fields from its own record only (security audit 9 Dec 2026,
+    ADR-171): the card's sizes (`fields_for`) and, for a table set, whether it covers chairs.
+    Never merged with a caller's sizes: a field the record does not set (chairs, a front
+    height, a headrest) would otherwise let a caller price the same stock cover as a smaller
+    one, while production cuts the stock pattern."""
+    fields = fields_for(product, card["size_cm"])
+    if product in ("dining_set", "round_set") and card.get("chairs") is not None:
+        fields["chairs"] = bool(card["chairs"])
+    return fields
+
+
 _CACHE: dict[str, Any] = {}
 
 

@@ -1109,10 +1109,9 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
         p = shop_params(auth)
         ps = prices.current(auth)  # the published price set (ADR-098)
         stock = _stock(req.stock_model, req.product, p) if req.stock_model else None
-        sizes = (
-            {**req.sizes, **mt.fields_for(req.product, stock["size_cm"])} if stock else req.sizes
-        )
-        given = {**sizes, "vents": req.vents, "colour": req.colour}
+        # a stock cover is priced from its own record only (ADR-171), never the caller's sizes
+        sizes = mt.stock_fields(req.product, stock) if stock else req.sizes
+        given = {**sizes, "vents": True if stock else req.vents, "colour": req.colour}
         try:
             full = q.proposal(req.product, given, p, ps)
             rain = q.rain_check(req.product, given, p, ps)
