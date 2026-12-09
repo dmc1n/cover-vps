@@ -51,7 +51,8 @@ covers.suns.nu, covers.s2dio.living {
 		}
 		# No keys or tokens in the access log (ADR-123): the website's and the B2B API's keys,
 		# the Referer (it carries order and fit links), and the tokens in order, fit, match,
-		# invite and reset links and in ?preview= / ?link= / ?key= / ?token=.
+		# invite, reset, go and the dealer embed's confirm and checkout links (security audit,
+		# 9 Dec 2026) and in ?preview= / ?link= / ?key= / ?token=.
 		# (Cookie and Authorization are redacted by Caddy itself.)
 		format filter {
 			wrap json
@@ -59,7 +60,7 @@ covers.suns.nu, covers.s2dio.living {
 				request>headers>X-Link-Key delete
 				request>headers>X-Api-Key delete
 				request>headers>Referer delete
-				request>uri regexp "(/(?:order|match|fit|token|invite|reset|welcome|go)/|[?&](?:preview|link|key|token)=)[^/?&#]+" "${1}REDACTED"
+				request>uri regexp "(/(?:order|match|fit|token|invite|reset|welcome|go|confirm|checkout)/|[?&](?:preview|link|key|token)=)[^/?&#]+" "${1}REDACTED"
 			}
 		}
 	}

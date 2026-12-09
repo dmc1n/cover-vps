@@ -637,4 +637,6 @@ def serve() -> None:
 
     host = os.environ.get("COVER_HOST", "127.0.0.1")
     port = int(os.environ.get("COVER_PORT", "8080"))
-    uvicorn.run(default_app(), host=host, port=port)
+    # no access log from the app itself: it wrote every URL, bearer tokens included, to the
+    # journal; Caddy keeps the access log, with the tokens redacted (security audit 9 Dec 2026)
+    uvicorn.run(default_app(), host=host, port=port, access_log=False)
