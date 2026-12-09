@@ -30,6 +30,44 @@ SURFACE_SUFFIXES = {".step", ".stp", ".iges", ".igs", ".stl", ".obj", ".ply", ".
 MAX_BYTES = 200 * 1024 * 1024  # param-ok: a large STEP file
 
 
+ONE_AT_A_TIME = threading.Semaphore(1)  # one reference comparison in a child at a time
+LAST_PID = [0]  # the last child's pid (a test checks it is not the server's)
+IN_CHILD = True  # tests with stubbed AI run it in-process (the child would not see the stubs)
+
+
+def parse_in_child(model_dir: Path, kind: str, path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The comparison and its AI double check, run in a child process under the job limits
+    (coverapi.limited, as every `cover` step; security audit 9 Dec 2026). A child that runs out
+    of memory or time ends alone and the comparison says so; the web server stays up."""
+    import subprocess
+    import sys
+
+    from coverapi import reference_run
+    from coverapi.jobs import job_limits
+
+    if not IN_CHILD:
+        got = reference_run.run(model_dir, kind, path)
+        return dict(got["res"]), dict(got["dc"] or {})
+    wall, as_mb, cpu_s = job_limits()
+    out = path.parent / f"{kind}.result.json"
+    out.unlink(missing_ok=True)
+    cmd = [sys.executable, "-m", "coverapi.limited", str(as_mb), str(cpu_s),
+           "coverapi.reference_run", str(model_dir), kind, str(path), str(out)]  # fmt: skip
+    with ONE_AT_A_TIME:
+        try:
+            subprocess.run(cmd, timeout=wall or None, capture_output=True, check=False)
+        except subprocess.TimeoutExpired:
+            pass
+    try:
+        got = json.loads(out.read_text())
+        out.unlink(missing_ok=True)
+        LAST_PID[0] = int(got.get("pid") or 0)
+        return dict(got["res"]), dict(got["dc"] or {})
+    except (OSError, ValueError, KeyError, TypeError):
+        err = "the reference could not be compared within the limits (too large or broken)"
+        return {"kind": kind, "reference": path.name, "error": err}, {}
+
+
 def install(app: FastAPI, store: Any) -> None:
     from coverapi.security import require
 
@@ -88,18 +126,10 @@ def install(app: FastAPI, store: Any) -> None:
 
     def compare(model_id: str, kind: str, path: Path, by: str) -> None:
         from coverengine import compare as cmp
-        from coverengine.params import Registry
 
         ref = path.parent
         try:
-            try:
-                params = Registry.load(None).resolve()
-                if kind == "surface":
-                    res = cmp.surface(ref.parent, path, params)
-                else:
-                    res = cmp.drawing(ref.parent, path, params, use_ai=True)
-            except Exception as exc:  # noqa: BLE001 - shown on the page, never a crash
-                res = {"kind": kind, "reference": path.name, "error": str(exc)}
+            res, dc = parse_in_child(ref.parent, kind, path)
             res["time"], res["by"] = time.time(), by
             src = ref / f"{kind}.source.json"
             source = json.loads(src.read_text()) if src.is_file() else {}
@@ -108,7 +138,6 @@ def install(app: FastAPI, store: Any) -> None:
             source.setdefault("time", res["time"])
             source["bytes"] = path.stat().st_size
             try:  # the report and its AI double check are advice: never lose the comparison
-                dc = {} if res.get("error") else cmp.double_check(kind, res, path, ref.parent)
                 res["report"] = cmp.report(kind, res, source, dc)
             except Exception as exc:  # noqa: BLE001
                 res["report"] = {"verdict": "look", "headline": cmp.VERDICTS["look"],
