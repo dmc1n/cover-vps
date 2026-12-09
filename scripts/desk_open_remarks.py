@@ -22,7 +22,29 @@ STUDIO = desk.STUDIO_NAMES  # one rule with the Desk's "Waiting for us" filter (
 REMARKS = desk.REMARK_ACTIONS
 
 
-def open_remarks(models: Path) -> list[dict]:
+def roles_by_name(db: Path) -> dict[str, str]:
+    """Studio users' roles by display name and by user name, read-only from app.db, for history
+    entries written before the Desk recorded the author's role (9 Dec 2026). A name two users
+    share with different roles stays unknown."""
+    import sqlite3
+
+    if not db.is_file():
+        return {}
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        rows = con.execute("SELECT username, name, role FROM users").fetchall()
+    except sqlite3.Error:
+        return {}
+    finally:
+        con.close()
+    seen: dict[str, set[str]] = {}
+    for username, name, role in rows:
+        for key in {username, name} - {None, ""}:
+            seen.setdefault(str(key), set()).add(str(role))
+    return {k: next(iter(v)) for k, v in seen.items() if len(v) == 1}
+
+
+def open_remarks(models: Path, roles: dict[str, str] | None = None) -> list[dict]:
     out = []
     for d in sorted(models.iterdir()):
         if not (d / "desk.json").is_file():
@@ -43,7 +65,10 @@ def open_remarks(models: Path) -> list[dict]:
                 "model": d.name, "code": desk._code(d), "status": st["status"],
                 "remarks": [{
                     "when": time.strftime("%Y-%m-%d %H:%M", time.localtime(h.get("time", 0))),
-                    "action": h.get("action"), "by": h.get("by"), "text": h.get("text") or "",
+                    "action": h.get("action"), "by": h.get("by"),
+                    # unknown for entries from before 9 Dec 2026: treat as a report, not a request
+                    "role": h.get("role") or (roles or {}).get(str(h.get("by")), "unknown"),
+                    "text": h.get("text") or h.get("note") or "",
                     "pictures": len(h.get("pictures") or []),
                 } for h in todo],
             })  # fmt: skip
@@ -56,14 +81,15 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     data = Path(os.environ.get("COVER_DATA_DIR", Path.home() / "cover-data")).expanduser()
     models = data / "models"
-    rows = open_remarks(models)
+    rows = open_remarks(models, roles_by_name(data / "app.db"))
     if args.json:
         print(json.dumps(rows, indent=1, ensure_ascii=False))
         return 0
     for r in rows:
         for m in r["remarks"]:
             pics = f" [{m['pictures']} picture(s)]" if m["pictures"] else ""
-            who = f"{r['code'] or r['model']:<10} {m['when']} {m['action']:<7} {m['by']}"
+            who = (f"{r['code'] or r['model']:<10} {m['when']} {m['action']:<7} {m['by']}"
+                   f" ({m['role']})")  # fmt: skip
             print(f"{who}: {m['text'][:120]}{pics}")
     print(f"\n{len(rows)} covers with remarks the studio has not answered yet")
     return 0

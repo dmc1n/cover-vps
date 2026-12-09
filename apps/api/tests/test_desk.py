@@ -406,7 +406,20 @@ def test_remarks_and_studio_changes_in_the_queue(app: Any, tmp_path: Path) -> No
         assert rows == opened
 
     same_as_script()
+    # the author's role goes with the remark: the rounds act only on an editor's or an admin's
+    # (security audit 9 Dec 2026); an entry from before has it looked up by name
+    [row] = [r for r in mod.open_remarks(models) if r["model"] == "drawing-c"]
+    assert row["remarks"][-1]["role"] == "editor"
     d = models / "drawing-c"
+    st = desk.state(d)
+    st["history"][-1].pop("role")
+    desk._write(d / "desk.json", st)
+    roles = mod.roles_by_name(tmp_path / "data" / "app.db")
+    assert roles["Rens de Vries"] == "editor"
+    [row] = [r for r in mod.open_remarks(models, roles) if r["model"] == "drawing-c"]
+    assert row["remarks"][-1]["role"] == "editor"
+    [row] = [r for r in mod.open_remarks(models) if r["model"] == "drawing-c"]
+    assert row["remarks"][-1]["role"] == "unknown"
     st = desk.state(d)
     st["history"].append({"action": "reopen", "by": "Claude", "time": time.time() + 1})
     desk._write(d / "desk.json", st)

@@ -814,7 +814,9 @@ def apply(d: Path, a: Action, user: Any, learning: Path) -> dict[str, Any]:
             st = state(d)
             before = {k: v for k, v in st.items() if k != "history"}
             now = time.time()
-            entry: dict[str, Any] = {"action": a.action, "by": who, "time": now}
+            # the author's role with every entry: the rounds treat a workshop remark as a report,
+            # never a change request (security audit 9 Dec 2026)
+            entry: dict[str, Any] = {"action": a.action, "by": who, "role": user.role, "time": now}
             if a.action == "approve":
                 _refuse_approved(d, st)
                 cut = cut_fingerprint(d)
