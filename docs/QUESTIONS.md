@@ -413,3 +413,14 @@ Both questions are also in the studio's Questions tab:
 - **#132 A service user without docker rights.** The app and the rounds run as `dev`, which is
   in the docker group (root-equivalent). A (recommended): plan a separate user `cover` with
   ProtectHome. B: leave it. C: first take only `dev` out of the docker group.
+
+**Review round 10 Dec 2026** (five review agents with the newly installed skills; all reports in
+docs/reviews/2026-12-10/, combined in SUMMARY.md). Also in the studio's Questions tab:
+- **#133 A bigger cover, a lower price?** The roll layout makes some bigger sizes cheaper (a round
+  set 218 → 219 cm: €1,697.95 → €1,559.95 through a float bug that gets fixed anyway; a corner sofa
+  150 → 151 cm €61 cheaper even without it). A: allowed. **B (recommended): a quote never drops when
+  a size grows.**
+- **#134 What gets fixed?** **A (recommended): batch 1 (wrong prices, crashes, lost data) + the
+  small security items on ai/ branches, merged when green; the release stays yours.** B: batch 1
+  only. C: report only.
+- **#135 hypothesis as a dev dependency** to keep the property tests. **A (recommended): yes.** B: no.
