@@ -1497,7 +1497,10 @@ def install(app: FastAPI, auth: Any, data: Path, store: Any) -> None:  # noqa: C
     @app.put("/api/admin/b2b/settings")
     async def admin_settings(request: Request) -> dict[str, Any]:
         admin = require(request, "admin")
-        body = await request.json()
+        try:
+            body = await request.json()
+        except ValueError:  # not JSON: a 400, never a 500 (review L1)
+            body = None
         if not isinstance(body, dict):
             raise HTTPException(400, "settings: a JSON object")
         new = {k: v for k, v in body.items() if k in DEFAULTS}

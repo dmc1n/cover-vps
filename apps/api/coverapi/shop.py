@@ -984,7 +984,10 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
     @app.put("/api/admin/shop/settings")
     async def put_settings(request: Request) -> dict[str, Any]:
         admin = require(request, "admin")
-        body = await request.json()
+        try:
+            body = await request.json()
+        except ValueError:  # not JSON: a 400, never a 500 (review L1)
+            body = None
         if not isinstance(body, dict):
             raise HTTPException(400, "settings: a JSON object")
         cur = auth.setting(SHOP_SETTING, {}) or {}
