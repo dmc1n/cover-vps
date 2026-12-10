@@ -6699,3 +6699,7 @@ SUMMARY.md items 8–10) found leftovers of ADR-171. The owner chose to fix the 
    on a live shop (a warning elsewhere); Cloudflare's always-pass test secret on a live shop.
    Not done (live behaviour, the owner's): failing closed on /api/shop/suggest without a secret,
    and a watchdog mail for it.
+6. *SMTP 'none'* (F8): Settings → Mail refuses security 'none' with a user name towards any host
+   but localhost/127.0.0.1/::1 (`mailer.clear_text_login`; the saved password goes out only with
+   a login). A mail server saved that way before is an error on the admins' banner. Not done
+   (the owner's): refusing to send with such a saved setting, which would stop live mail at once.

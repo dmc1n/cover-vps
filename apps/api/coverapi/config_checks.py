@@ -82,11 +82,25 @@ def turnstile(auth: Any) -> list[dict[str, str]]:
     return out
 
 
+def smtp(auth: Any) -> list[dict[str, str]]:
+    """F8: a mail server saved before 10 Dec 2026 with security 'none' and a login (saving it now
+    is refused); the app still sends with it until an admin changes it."""
+    from coverapi import mailer
+
+    if not mailer.clear_text_login(mailer.settings(auth, with_password=True)):
+        return []
+    text = (
+        "the mail server is set to security 'none' with a login: user name and password go over "
+        "the network unencrypted. Settings → Mail: choose starttls or ssl"
+    )
+    return [_w("smtp", ERROR, text)]
+
+
 def _w(key: str, level: str, text: str) -> dict[str, str]:
     return {"key": f"config:{key}", "level": level, "text": text}
 
 
-CHECKS = (turnstile,)
+CHECKS = (turnstile, smtp)
 
 
 def warnings(auth: Any) -> list[dict[str, str]]:

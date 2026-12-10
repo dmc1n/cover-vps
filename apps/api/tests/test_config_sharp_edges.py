@@ -119,3 +119,32 @@ def test_the_served_app_logs_the_warnings_at_start(
         again = create_app(tmp_path / "data", login_required=True)
     assert any("TURNSTILE_SECRET_KEY is not set" in r.getMessage() for r in caplog.records)
     assert again.state.config_since > 0
+
+
+def test_smtp_none_with_a_login_is_refused_and_an_old_one_is_flagged(
+    tmp_path: Any, env_file: Any
+) -> None:
+    """F8: security 'none' with a login sends the password in clear text; fine only locally."""
+    from coverapi import config_checks
+    from fastapi.testclient import TestClient
+
+    app = _app(tmp_path, {})
+    c = TestClient(app)
+    base = {"host": "smtp.example.com", "port": 25, "sender": "studio@example.com"}
+    r = c.put("/api/admin/mail", json={**base, "security": "none", "username": "studio",
+                                       "password": "a-long-secret-1"})  # fmt: skip
+    assert r.status_code == 400 and "unencrypted" in r.json()["detail"]
+    assert c.get("/api/admin/mail").json()["mail"].get("security") is None  # nothing saved
+    # starttls with the login, or 'none' without one or to a local relay: allowed
+    ok = {**base, "security": "starttls", "username": "studio", "password": "a-long-secret-1"}
+    assert c.put("/api/admin/mail", json=ok).status_code == 200
+    local = {**ok, "security": "none", "host": "localhost"}
+    assert c.put("/api/admin/mail", json=local).status_code == 200
+    # switching the saved login to 'none' towards another host: refused (the password stays)
+    remote = {"security": "none", "host": "mail.elsewhere.example"}
+    assert c.put("/api/admin/mail", json=remote).status_code == 400
+    assert config_checks.warnings(app.state.auth) == []
+    # one saved before the rule: on the admins' banner
+    app.state.auth.set_setting("mail", {**ok, "security": "none"})
+    [p] = c.get("/api/admin/problems").json()["problems"]
+    assert "security 'none'" in p["text"] and "a-long-secret-1" not in p["text"]

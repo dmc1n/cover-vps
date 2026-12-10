@@ -84,9 +84,27 @@ def save(auth: Auth, changes: dict[str, Any]) -> dict[str, Any]:
             current[key] = changes[key]
     if current.get("security", "starttls") not in SECURITIES:
         raise ValueError(f"security must be one of {', '.join(SECURITIES)}")
+    if clear_text_login(current):
+        raise ValueError(
+            "security 'none' sends the user name and password unencrypted: choose starttls or "
+            "ssl, or use 'none' only with a mail server on this machine (localhost)"
+        )
     current["port"] = int(current.get("port") or 587)
     auth.set_setting(MAIL_KEY, current)
     return settings(auth)
+
+
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def clear_text_login(s: dict[str, Any]) -> bool:
+    """A login without TLS to another machine: the password and every mail's links in clear
+    text (security review 10 Dec 2026, F8; ADR-172). 'none' stays for a local relay."""
+    return (
+        s.get("security", "starttls") == "none"
+        and bool(s.get("username"))  # the password goes out only with a login (_send)
+        and str(s.get("host") or "").strip().strip("[]").lower() not in LOCAL_HOSTS
+    )
 
 
 def configured(auth: Auth) -> bool:
