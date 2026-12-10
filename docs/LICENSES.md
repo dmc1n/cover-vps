@@ -35,6 +35,7 @@ Note column.
 | ruff | 0.16.9 | MIT | lint and format (dev) |  |
 | mypy | 2.3.1 | MIT | type checks (dev) |  |
 | pre-commit | 4.6.2 | MIT | commit hooks (dev) |  |
+| hypothesis | 6.170.40 | MPL-2.0 |  |  |
 | python-multipart | 0.0.32 | Apache-2.0 | file uploads in the API (M6) |  |
 | httpx | 0.28.1 | BSD-3-Clause | API test client (M6) |  |
 | openpyxl | 3.1.5 | MIT |  |  |
