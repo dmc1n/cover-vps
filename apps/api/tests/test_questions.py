@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parents[3]
 USERS = (
     ("rick", "Rick", "admin"),
     ("rens", "Rens de Vries", "editor"),
-    ("wouter", "Wouter Bekkers", "editor"),  # an approver is an editor or admin (ADR-164)
+    ("wout", "Wouter Bekkers", "editor"),  # an approver is an editor or admin (ADR-164)
     ("vera", "Vera", "editor"),  # not an approver
     ("vic", "Vic", "viewer"),
 )
@@ -79,7 +79,7 @@ def test_who_reads_and_who_answers(app: Any) -> None:
         assert r.status_code == 403
         files = [("files", ("a.png", _png(), "image/png"))]
         assert c.post(f"/api/questions/{qid}/pictures", files=files).status_code == 403
-    for user in ("rens", "wouter", "rick"):  # the approvers and admins
+    for user in ("rens", "wout", "rick"):  # the approvers and admins
         c = login(app, user)
         assert c.get(f"/api/questions/{qid}").json()["can_answer"] is True
         r = c.post(f"/api/questions/{qid}/answer", json={"choice": 1, "comment": user})
@@ -133,7 +133,7 @@ def test_answering(app: Any) -> None:
     ]
     assert login(app, "rens").get("/api/questions/answers?since=0").status_code == 403
     # a comment alone is an answer too
-    assert login(app, "wouter").post(url, json={"comment": "weet ik niet"}).status_code == 200
+    assert login(app, "wout").post(url, json={"comment": "weet ik niet"}).status_code == 200
 
 
 def test_the_owner_marks_final_and_processed(app: Any) -> None:
@@ -199,12 +199,12 @@ def test_digests_not_a_mail_per_click(app: Any) -> None:
     q1, q2 = _add(app), _add(app, title="Tweede vraag")
     Q.question_mails(auth, params, "https://studio", send)
     to = sorted(m[0] for m in mails)
-    assert to == ["rens@example.com", "rick@example.com", "wouter@example.com"]  # one each
+    assert to == ["rens@example.com", "rick@example.com", "wout@example.com"]  # one each
     assert "/#/work/questions/" in mails[0][2] and "Tweede vraag" in mails[0][2]
     mails.clear()
     _add(app, title="Derde")
     login(app, "rens").post(f"/api/questions/{q1}/answer", json={"choice": 0})
-    login(app, "wouter").post(f"/api/questions/{q2}/answer", json={"choice": 1})
+    login(app, "wout").post(f"/api/questions/{q2}/answer", json={"choice": 1})
     Q.question_mails(auth, params, "https://studio", send)
     # the new question waits for tomorrow's digest; the answers go to Rick in one mail
     assert [m[0] for m in mails] == ["rick@example.com"]

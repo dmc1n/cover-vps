@@ -471,10 +471,12 @@ drawn:
 
 
 desk:                            # the drawing desk: people approve covers, AI only sorts (ADR-079)
-  approvers: "rens,rick,wouter,wout"  # who may approve, reject, mark produced (owner, 6 Oct 2026);
+  approvers: "rens,rick,wout"  # who may approve, reject, mark produced (owner, 6 Oct 2026);
                                  # matched on the user name only (ADR-123); admins and users marked "may
                                  # approve" always may, the workshop role never (ADR-128); "wout": Wout
-                                 # logs in as wout, so he gets the approvers' digest too (ADR-115)
+                                 # logs in as wout, so he gets the approvers' digest too (ADR-115). The old
+                                 # alias "wouter" was removed (owner, 10 Dec 2026): no user had it, and a
+                                 # later account by that name would have got the right
   require_approval_for_dxf: true # the cutting table's DXF only once a cover is approved (owner)
   gate_scope: all                # all: every cover's DXF waits for its Desk approval: drawings, arrangements,
                                  # SUNS and barbecue catalogue covers, shop orders (Rens, 13 Oct 2026, question

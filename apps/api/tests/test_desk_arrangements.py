@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 USERS = (
     ("rick", "Rick", "admin"),
     ("rens", "Rens de Vries", "editor"),
-    ("wouter", "Wouter Bekkers", "editor"),
+    ("wout", "Wouter Bekkers", "editor"),
     ("vera", "Vera", "editor"),  # builds arrangements, does not approve
     ("vic", "Vic", "viewer"),
 )
@@ -119,7 +119,7 @@ def test_send_to_the_desk(app: Any, tmp_path: Path) -> None:
 
 
 def test_the_dxf_only_once_approved(app: Any, tmp_path: Path) -> None:
-    vera, rens, wout = login(app, "vera"), login(app, "rens"), login(app, "wouter")
+    vera, rens, wout = login(app, "vera"), login(app, "rens"), login(app, "wout")
     url = "/api/models/arr-portofino/files/cut.dxf"
     assert vera.get(url).status_code == 403
     vera.post("/api/arrangements/arr-portofino/send")
@@ -233,7 +233,7 @@ def test_the_approvers_digest_lists_arrangements_once(app: Any, tmp_path: Path) 
     login(app, "vera").post("/api/arrangements/arr-portofino/send")
     Q.question_mails(auth, params, "https://studio", send, models)
     assert sorted(m[0] for m in mails) == [
-        "rens@example.com", "rick@example.com", "wouter@example.com"
+        "rens@example.com", "rick@example.com", "wout@example.com"
     ]  # fmt: skip
     assert "opstelling" in mails[0][1]
     assert "Portofino chaise + 2-seater" in mails[0][2]
