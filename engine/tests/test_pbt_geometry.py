@@ -168,10 +168,11 @@ def test_proposal_pieces_fit_the_roll(product: str, data: Any) -> None:
 def test_proposal_bigger_never_cheaper_in_fabric_area(product: str, data: Any) -> None:
     g = data.draw(given_sizes(product))
     # the plan sizes only: a higher front under the same back makes the slope shorter, and the
-    # true surface may shrink (a wrong property, see the report)
+    # true surface may shrink (a wrong property, see the report); a deeper corner sofa has
+    # shorter inner sides, so its cut pieces' rectangles may shrink too (found 10 Dec 2026)
     fields = [f for f, (_d, lo, _h) in quote.PRODUCTS[product]["fields"].items()
               if lo is not None and not quote.PRODUCTS[product]["requires"].get(f)
-              and "height" not in f]  # fmt: skip
+              and "height" not in f and (product, f) != ("corner_sofa", "depth_cm")]  # fmt: skip
     f = data.draw(st.sampled_from(fields))
     hi = quote.PRODUCTS[product]["fields"][f][2]
     bigger = {**g, f: min(hi, g[f] + data.draw(st.integers(1, 50)))}
