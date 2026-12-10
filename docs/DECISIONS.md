@@ -6748,3 +6748,35 @@ install scripts as `dev`. Owner, 10 Dec 2026, question #131: option B.
 
 **Consequence.** An urgent fix can wait up to a day for Rick; the daily round still processes
 everything else as before (ADR-163, ADR-171's role rule).
+
+## ADR-180 — Each cover's zippers in its own 3D view (10 Dec 2026)
+
+**Context.** Rick, 10 Dec 2026: "we zouden graag de zip in het 3d model in de desk laten zien";
+chose both, in two steps. The 3D view drew the vents and their logos but no zipper: an open
+side (ADR-169) showed only in the Zip set panel's laid-open picture and the costing.
+
+**Decision.**
+- `cover export` writes each open side's zipper in 3D into finished.json's `openings`:
+  `run_3d_mm` (the run from the hem's end at `plan_mm[1]`, where the profile's run starts, up,
+  over the top and down to the hem's other end), `edges_3d` (per zipped edge the piece on its
+  other side and the run's point range: the removable wall's zipped edges) and `length_3d_mm`.
+  It is read off the same 3D pieces the cutting file was flattened from (`connect.runs_3d`):
+  the open piece's boundary in panels.npz, its seam edges labelled exactly as `build_patterns`
+  labels them (`seam_edges` by original vertex); a file without them falls back to "every edge
+  not along the bottom" as `laid_open` finds the hem. Deterministic (tested); on S46 the 3D run
+  equals the costing's `length_mm` (2478.5 mm).
+- The viewer reads `zippers.json` (`connect.zippers_doc`, made when opened, as vents.json):
+  per open side its piece, zipper, run length and the 3D run; finished.json's own run, or for an
+  export made before today the same computation on panels.npz, so no cover has to be exported
+  again. It holds no outline at scale, so it goes through the files route to viewers and the
+  workshop (already on its allow-list) while finished.json keeps its gate (ADR-147, ADR-171).
+  It is listed in a cover's files only when its export has openings.
+- Viewer.tsx: **Zippers** in the toolbar and Show ▾ → **Zippers**, on by default (remembered per
+  browser when switched off): each run an amber tape (`zippers3d.ts`, shared with the zip set's
+  3D, ADR-181) with a slider at both hem ends; the canvas's `data-zippers` counts them. The same
+  Viewer serves the cover page's 3D tab and the Desk card's "Our cover". Own icon `zipper`.
+
+**Tests.** engine/tests/test_zipper_3d.py (the export's run on a cut box: ends on the hem, its
+length the seams' 3D length, its mates, determinism, zippers.json from finished.json or from the
+pieces); apps/api/tests/test_zip_sets.py (zippers.json for editors, viewers and the workshop, not
+listed without openings, finished.json still closed to viewers); apps/web/e2e/zip_3d.py.

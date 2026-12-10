@@ -198,6 +198,15 @@ export const GLYPHS = {
       <path d="M3 19.5h18" />
     </>
   ),
+  // a zipper's chain, its teeth either side, the slider with its pull (open sides, ADR-180)
+  zipper: (
+    <>
+      <path d="M12 3.5v11" />
+      <path d="M9 5h3M12 7.5h3M9 10h3M12 12.5h3" />
+      <path d="M9.5 14.5h5l-1 4h-3Z" />
+      <path d="M12 18.5v2" />
+    </>
+  ),
   dimensions: (
     <>
       <path d="M4 7.5v9M20 7.5v9M4.5 12h15" />

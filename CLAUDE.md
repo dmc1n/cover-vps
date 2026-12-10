@@ -353,6 +353,11 @@ apps/web/e2e/bbq.py                         the configurator's barbecue option i
 3D view → Show ▾ → Logo                    each vent's logo on its sewn hood, from finished.json's logos_mm (vents.json
                                              format 3), the cover page and the Desk card (ADR-146)
 apps/web/e2e/vent_logo.py                   the Logo layer in a real browser, a cover's 3D tab and a Desk card (ADR-146)
+3D view → Zippers; Show ▾ → Zippers          each open side's zipper on the cover page's and the Desk card's 3D, on by default:
+                                             finished.json openings' run_3d_mm (cover export, from panels.npz's seam edges,
+                                             connect.runs_3d), served as zippers.json (made when opened, connect.zippers_doc;
+                                             no outline: viewers and the workshop too; ADR-180)
+apps/web/e2e/zip_3d.py                      the zippers in 3D in a real browser: Desk card, cover page, roles, screenshots
 <cover> → Pieces → Cutting file; Desk card → Pieces   cut.dxf drawn on the server (layers CUT/PEN/texts, zoom, pinch,
                                              piece sizes and edges, measure, an older revision beside it with what changed);
                                              GET /api/models/<id>/cutview[.svg|/diff], cached in <data>/cutview-cache by

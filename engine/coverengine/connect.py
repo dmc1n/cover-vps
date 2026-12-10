@@ -618,3 +618,179 @@ def picture(model_dir: Any, panels: list[dict[str, Any]],
         f = np.asarray(data["faces"], dtype=np.int64)
         labels = np.asarray(data["labels"], dtype=np.int64)
     return laid_open(v, f, labels, names, walls, _p(params, "features.vent_above_hem_mm"))
+
+
+# ---- the zipper in 3D (owner, 10 Dec 2026; ADR-180) ----------------------------------------
+#
+# "we zouden graag de zip in het 3d model in de desk laten zien": where each open side's zipper
+# runs on the cover, read off the same 3D pieces (panels.npz) that pattern.json and so the
+# cutting file and the costing were made from. An open side's zipper edges are its non-hem
+# edges (`zipper_edges`); in 3D they are its boundary's seam edges (panels.npz `seam_edges`,
+# exactly as `build_patterns` labels them), one run from hem to hem.
+
+ZIPPERS_JSON = "zippers.json"
+ZIPPERS_FORMAT = 1  # an older (or newer) zippers.json is made again
+
+
+def _run_mask(loop: NDArray[np.int64], v: Array, data: Any, near: float,
+              seam_of: dict[tuple[int, int], int]) -> NDArray[np.bool_]:  # fmt: skip
+    """Per boundary edge (loop[i] to loop[i+1]): whether it is a seam (a zipper edge). From
+    panels.npz's seam edges; a file without them (or labelled none): every edge not along the
+    piece's bottom (within `near` of its lowest point, as `laid_open` finds the hem)."""
+    n = len(loop)
+    nxt = np.roll(loop, -1)
+    if seam_of:
+        orig = np.asarray(data["original_vertex"], dtype=np.int64)
+        a, b = orig[loop], orig[nxt]
+        pairs = zip(a.tolist(), b.tolist(), strict=True)
+        mask = np.array([(min(x, y), max(x, y)) in seam_of for x, y in pairs], dtype=bool)
+        if mask.any() and not mask.all():
+            return mask
+    z = v[loop, 2]
+    low = z <= float(z.min()) + near
+    return ~(low & np.roll(low, -1)) if n else np.zeros(0, dtype=bool)
+
+
+def runs_3d(model_dir: Path, openings: list[dict[str, Any]],
+            params: EffectiveParams) -> dict[str, dict[str, Any]]:  # fmt: skip
+    """Per open side (finished.json `openings`, by piece name) its zipper in 3D from the cover's
+    pieces (panels.npz, labelled in panels.json's order), in the model's mm, Z up:
+
+    - `run_3d_mm`: the run as one line, from the hem's end at `plan_mm[1]` (the profile's run
+      starts there) up, over the top and down to the other end of the hem;
+    - `edges_3d`: per zipped edge its `mate` (the piece on the other side) and the run's point
+      indices `[from, to]` it spans: the removable wall's three zipped edges;
+    - `length_3d_mm`: the run's length on the 3D cover.
+
+    An open side not found in panels.npz is left out. Deterministic: the same files give the
+    same lines."""
+    d = Path(model_dir)
+    npz, pj = d / "panels.npz", d / "panels.json"
+    if not openings or not npz.is_file() or not pj.is_file():
+        return {}
+    try:
+        report = json.loads(pj.read_text(encoding="utf-8"))
+        names = [p["name"] for p in report["panels"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    seams = report.get("seams") or []
+    near = _p(params, "features.vent_above_hem_mm")
+    out: dict[str, dict[str, Any]] = {}
+    with np.load(npz) as data:
+        v = np.asarray(data["vertices"], dtype=np.float64)
+        f = np.asarray(data["faces"], dtype=np.int64)
+        labels = np.asarray(data["labels"], dtype=np.int64)
+        seam_of: dict[tuple[int, int], int] = {}
+        if "seam_edges" in data.files and "original_vertex" in data.files:
+            seam_of = {(min(int(a), int(b)), max(int(a), int(b))): int(i)
+                       for (a, b), i in zip(data["seam_edges"], data["seam_index"],
+                                            strict=True)}  # fmt: skip
+        for o in openings:
+            name = str(o.get("piece") or "")
+            if name not in names:
+                continue
+            k = names.index(name)
+            mine = f[labels == k]
+            if not len(mine):
+                continue
+            loop = np.asarray(_boundary_loop(mine), dtype=np.int64)
+            if len(loop) < 3:
+                continue
+            mask = _run_mask(loop, v, data, near, seam_of)
+            if not mask.any() or mask.all():
+                continue
+            start, length = _longest_run(mask)
+            n = len(loop)
+            idx = [(start + j) % n for j in range(length + 1)]
+            pts = v[loop[idx]]
+            # which piece each zipped edge meets (panels.json's seams), as point ranges
+            mates: list[str] = []
+            if seam_of:
+                orig = np.asarray(data["original_vertex"], dtype=np.int64)
+                for j in range(length):
+                    a, b = int(orig[loop[idx[j]]]), int(orig[loop[idx[j + 1]]])
+                    s = seam_of.get((min(a, b), max(a, b)))
+                    pair = seams[s]["panels"] if s is not None and s < len(seams) else []
+                    mates.append(next((str(m) for m in pair if m != name), ""))
+            plan = o.get("plan_mm")
+            if plan:
+                end = np.asarray(plan[1], dtype=np.float64)
+                if np.linalg.norm(pts[-1, :2] - end) < np.linalg.norm(pts[0, :2] - end):
+                    pts = pts[::-1]
+                    mates = mates[::-1]
+            edges: list[dict[str, Any]] = []
+            for j, m in enumerate(mates):
+                if edges and edges[-1]["mate"] == m:
+                    edges[-1]["to"] = j + 1
+                else:
+                    edges.append({"mate": m, "from": j, "to": j + 1})
+            length_3d = float(np.linalg.norm(np.diff(pts, axis=0), axis=1).sum())
+            out[name] = {
+                "run_3d_mm": [[round(float(x), 1) for x in p] for p in pts],
+                "edges_3d": [{"mate": e["mate"], "range": [e["from"], e["to"]]} for e in edges],
+                "length_3d_mm": round(length_3d, 1),
+            }
+    return out
+
+
+def add_runs_3d(model_dir: Path, openings: list[dict[str, Any]], params: EffectiveParams) -> None:
+    """`cover export`: each open side in finished.json's `openings` gets its zipper in 3D
+    (`runs_3d`), so the 3D view shows the run the cutting file and the costing count."""
+    runs = runs_3d(model_dir, openings, params)
+    for o in openings:
+        o.update(runs.get(str(o.get("piece") or ""), {}))
+
+
+def zippers_doc(model_dir: Path, write: bool = True) -> dict[str, Any] | None:
+    """The cover's zippers in 3D for the viewer (zippers.json, made when asked, as vents.json):
+    per open side of finished.json its piece, zipper, run length (the costing's) and the run in
+    3D (finished.json's own `run_3d_mm`, or for an export made before 10 Dec 2026 the same
+    computation on panels.npz). No piece outline: viewers and the workshop may see it. None
+    when the cover is not exported."""
+    d = Path(model_dir)
+    finished = d / "finished.json"
+    if not finished.is_file():
+        return None
+    out = d / ZIPPERS_JSON
+    inputs = [finished] + [d / n for n in ("panels.npz", "panels.json")]
+    newest = max(p.stat().st_mtime for p in inputs if p.is_file())
+    if out.is_file() and out.stat().st_mtime >= newest:
+        try:
+            cached = json.loads(out.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            cached = None
+        if isinstance(cached, dict) and cached.get("format") == ZIPPERS_FORMAT:
+            return cached
+    try:
+        fin = json.loads(finished.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    openings = [o for o in (fin.get("openings") or []) if isinstance(o, dict)]
+    missing = [o for o in openings if not o.get("run_3d_mm")]
+    computed: dict[str, dict[str, Any]] = {}
+    if missing:
+        from coverengine.params.registry import Registry, resolve_model
+
+        params = resolve_model(d, {}, Registry.load(None), None)
+        computed = runs_3d(d, missing, params)
+    zippers, warnings = [], []
+    for o in openings:
+        name = str(o.get("piece") or "")
+        run = o if o.get("run_3d_mm") else computed.get(name)
+        if not run:
+            warnings.append(f"{name}: its zipper is not found on the 3D pieces")
+            continue
+        zippers.append({
+            "piece": name,
+            "id": o.get("id"),
+            "zipper": o.get("zipper"),
+            "length_mm": o.get("length_mm"),
+            "length_3d_mm": run.get("length_3d_mm"),
+            "run_3d_mm": run["run_3d_mm"],
+            "edges_3d": run.get("edges_3d") or [],
+            "source": "finished" if run is o else "panels",
+        })  # fmt: skip
+    doc = {"format": ZIPPERS_FORMAT, "zippers": zippers, "warnings": warnings}
+    if write:
+        out.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
+    return doc

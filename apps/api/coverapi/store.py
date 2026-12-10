@@ -54,6 +54,7 @@ EXTRA_FILES = [
     "drape_rain.png",
     "audit.png",
     "vents.json",
+    "zippers.json",
     "checklist.pdf",
 ]
 ALLOWED = {f for files in STEP_FILES.values() for f in files} | set(EXTRA_FILES)
@@ -148,7 +149,7 @@ class Store:
         d = self.model_dir(model_id)
         if not d.is_dir():
             raise KeyError(model_id)
-        files = sorted(f for f in ALLOWED if (d / f).is_file())
+        files = sorted(f for f in ALLOWED if f != "zippers.json" and (d / f).is_file())
         # made when they are opened (ADR-080)
         if "pattern.json" in files and "sizes.pdf" not in files:
             files = sorted([*files, "sizes.pdf"])
@@ -180,6 +181,10 @@ class Store:
         hull = _read(d / "hull.json")
         panels = _read(d / "panels.json")
         finished = _read(d / "finished.json")
+        # each open side's zipper in 3D (ADR-180): listed for an export with open sides only
+        # (made when opened; one left from before its open sides went is not offered)
+        if finished and finished.get("openings"):
+            out["files"] = files = sorted({*files, "zippers.json"})
         out["model"] = model
         out["hull"] = (
             {k: hull[k] for k in ("area_m2", "hem", "drainage", "support")} if hull else None
