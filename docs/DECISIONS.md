@@ -6816,3 +6816,27 @@ security fixes (ADR-171, ADR-172). Its ideas were re-applied on current main, no
 the sets a cover is in), apps/api/tests/test_zip_sets.py (zip3d placement and roles, saved set
 for viewer and workshop, zip-sets), apps/api/tests/test_web_ipad.py (lost context, lazy three),
 apps/web/e2e/zip_3d.py (Desk card, Arrangements, roles, screenshots).
+
+## ADR-174 — The quote's fabric from the pieces' own area, so a bigger cover never costs less (10 Dec 2026)
+
+**Context.** The review of 10 Dec 2026 found the configurator quote not monotone: the row layout
+of the cut pieces (`quote._shelf`) can need less roll for a bigger size (corner sofa 150 → 151 cm
+€61 cheaper; a sweep at 2 cm steps found 243 drops). Rick chose "a quote never drops when a size
+grows" (question #133). Taking the highest price of slightly smaller sizes was tried and dropped:
+5–30× slower quotes (0.8 s for a barbecue) and, because a size borrows a price through another
+size, still 331 drops up to €190. Rick then chose fabric by area (10 Dec 2026).
+
+**Decision.** The quote's fabric metres (`roll_m`) are the pieces' own area with their seam and hem
+allowances, divided by the usable roll width, plus `quote.layout_pct` (50 %: the median of the row
+layout over every product and size at 10 cm steps). The row layout stays as information
+(`rows_m`). The cutting waste (`quote.waste_pct`) comes on top as before.
+
+**Consequences.**
+- A sweep over every product and size at 1 cm steps: 22 drops left, at most €25, all from real
+  geometry: a barbecue's fitted roof gets flatter as the barbecue grows (kamado egg 71 → 72 cm,
+  gas hood, pellet lid), and a deeper corner sofa has shorter inner sides and so one vent less
+  (one per full metre of every side). Furniture is otherwise monotone; a property test
+  (`test_proposal_bigger_never_cheaper`, plan sizes) guards it.
+- Prices move: at the default sizes −10 % (sofa) to +16 % (item); per size the fabric part moves
+  between about −22 % and +32 % against the row layout. `quote.layout_pct` sets the level.
+- Calculated catalogue covers (finished.json costing, ADR-166 nest) are not affected.
