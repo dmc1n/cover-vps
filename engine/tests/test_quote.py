@@ -124,3 +124,30 @@ def test_a_piece_exactly_one_roll_wide_is_laid_along_the_roll() -> None:
     strips = [x for x in b["pieces"] if x["name"].startswith("top")]
     assert len(strips) == 2
     assert all(b["roll_m"] * 100 >= max(x["cut_width_cm"], x["cut_height_cm"]) for x in strips)
+
+
+@pytest.mark.parametrize(
+    ("product", "given"),
+    [
+        ("item", {"length_cm": 30, "width_cm": 141, "height_cm": 138}),
+        ("item", {"length_cm": 150, "width_cm": 250, "height_cm": 150}),
+        (
+            "bbq_gas",
+            {
+                "width_cm": 156,
+                "depth_cm": 40,
+                "closed_height_cm": 160,
+                "shelf_height_cm": 40,
+                "hood_width_cm": 40,
+            },
+        ),  # fmt: skip
+    ],
+)
+def test_every_cut_wall_fits_the_roll_one_way(product: str, given: dict) -> None:
+    """Review 10 Dec 2026: the item's back wall was cut 149.0 x 148.5 cm on a roll with 148 cm
+    usable (CLAUDE.md rule 5); with the hem below it, it is now split."""
+    q = quote.proposal(product, given, PARAMS)
+    roll = float(PARAMS["roll.usable_width_mm"]) / 10
+    for x in q["pieces"]:
+        assert min(x["cut_width_cm"], x["cut_height_cm"]) <= roll, x
+    assert any(x["name"] == "back-1" for x in q["pieces"])

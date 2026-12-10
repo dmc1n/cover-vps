@@ -126,3 +126,49 @@ def test_an_outline_that_crosses_itself_is_refused() -> None:
     with pytest.raises(CoverError):
         build("outline", {"outline_cm": [[0, 0], [100, 100], [100, 0], [0, 100]],
                           "height_cm": 40}, ROLL)  # fmt: skip
+
+
+def _area(pieces) -> float:  # type: ignore[no-untyped-def]
+    total = 0.0
+    for p in pieces:
+        for f in p.faces:
+            v = np.array(f, dtype=float)
+            for k in range(1, len(v) - 1):
+                total += 0.5 * float(np.linalg.norm(np.cross(v[k] - v[0], v[k + 1] - v[0])))
+    return total
+
+
+def _narrow(piece) -> float:  # type: ignore[no-untyped-def]
+    """A flat upright or level quad's narrower side (mm)."""
+    v = np.array(piece.faces[0], dtype=float)
+    return float(min(np.ptp(v[:, 2]) or np.inf, max(np.ptp(v[:, 0]), np.ptp(v[:, 1]))))
+
+
+@pytest.mark.parametrize("shape", ["box", "hip box"])
+def test_a_wall_wider_than_the_roll_both_ways_is_split_upright(shape: str) -> None:
+    """CLAUDE.md rule 5 (review 10 Dec 2026): a 300 x 160 cm wall was one piece the roll
+    could not take either way; it is split along its length, seams upright, area kept."""
+    sizes = {"length_cm": 300, "depth_cm": 100, "height_cm": 160}
+    pieces = build(shape, sizes, ROLL)
+    names = [p.name for p in pieces]
+    assert {"back-1", "back-2", "back-3", "front-1", "front-2", "front-3"} <= set(names)
+    assert {"left", "right"} <= set(names)  # 100 cm: fits the roll across
+    for p in pieces:
+        if not p.name.startswith(("top", "roof")):
+            assert _narrow(p) <= ROLL + 1e-6, p.name
+    whole = build(shape, sizes, float("inf"))
+    assert _area(pieces) == pytest.approx(_area(whole), rel=1e-12)
+    # the cover stays closed: open edges only along the ground
+    m = _mesh(pieces)
+    assert m.bounds[0][2] == 0
+
+
+def test_a_wall_that_fits_the_roll_one_way_is_one_piece() -> None:
+    pieces = build("box", {"length_cm": 300, "depth_cm": 100, "height_cm": 140}, ROLL)
+    assert [p.name for p in pieces] == ["top", "back", "front", "left", "right"]
+
+
+def test_the_hem_below_a_wall_counts_against_the_roll() -> None:
+    """140 cm high fits a 145 cm roll, but not with a 10 cm hem below it."""
+    sizes = {"length_cm": 300, "depth_cm": 100, "height_cm": 140}
+    assert "back-1" in [p.name for p in build("box", sizes, ROLL, 100.0)]

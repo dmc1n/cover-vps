@@ -251,7 +251,7 @@ def proposal(product: str, given: dict[str, Any], params: EffectiveParams,
     # a piece exactly one roll wide fits it: 2 x 145.0 cm strips + allowance came out as
     # 1480.000000000102 mm and were laid across the roll (review 10 Dec 2026)
     fits = roll_usable + 1e-6  # param-ok: float noise, mm
-    pieces = drawn.build(shape, sizes, roll_usable - 2 * allowance)
+    pieces = drawn.build(shape, sizes, roll_usable - 2 * allowance, _p(params, "hem.allowance_mm"))
     out_pieces, rects, cut_area, area3d = [], [], 0.0, 0.0
     hem_mm = 0.0
     for p in pieces:
@@ -378,7 +378,12 @@ def preview_glb(product: str, given: dict[str, Any], params: EffectiveParams) ->
 
     shape, sizes, _ = _sizes(product, given, params)
     allowance = _p(params, "stitching.allowance_mm")
-    pieces = drawn.build(shape, sizes, _p(params, "roll.usable_width_mm") - 2 * allowance)
+    pieces = drawn.build(
+        shape,
+        sizes,
+        _p(params, "roll.usable_width_mm") - 2 * allowance,
+        _p(params, "hem.allowance_mm"),
+    )
     sc = drawn.scene(pieces)
     parts = []
     for i, (name, g) in enumerate(sc.geometry.items()):
