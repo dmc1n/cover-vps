@@ -251,6 +251,14 @@ class Auth:
         self.path = db_path
         self._lock = threading.Lock()
         with self._db() as db:
+            # write-ahead log: readers never wait for a writer and a writer never for readers,
+            # for every connection to app.db (the app, its mail and question loops, the scripts).
+            # The mode is kept in the file. A write still waits for another write (review 10 Dec
+            # 2026, M4: "database is locked" from the mail loops at a start)
+            try:
+                db.execute("PRAGMA journal_mode=WAL")
+            except sqlite3.OperationalError:
+                pass  # another process mid-write: it works the same, the next start switches
             db.executescript(SCHEMA)
         db_path.chmod(0o600)
 
