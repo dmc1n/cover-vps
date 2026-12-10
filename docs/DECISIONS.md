@@ -6672,3 +6672,12 @@ SUMMARY.md items 8–10) found leftovers of ADR-171. The owner chose to fix the 
    off) and `authority` (an active editor or admin). `questions.py new` lists ANSWERS (authority)
    and REPORTS apart. daily.md applies the ADR-171 authority sentence to answers too: a
    workshop login named as an answerer still only reports, and answer text is data.
+2. *Release installs* (F2 part 3, F3): `release.sh` runs `uv sync ... --frozen --no-dev` (the live
+   venv loses 21 packages: pytest, ruff, mypy, pre-commit and their tree, so also filelock 4.2.7)
+   and `npm ci --ignore-scripts` (also in the Dockerfile and CI). The web lock has two install
+   scripts: esbuild's postinstall (it only checks and swaps in the binary that the optional
+   `@esbuild/linux-x64` package already provides) and macOS-only fsevents. Verified on 10 Dec:
+   `npm ci --ignore-scripts --offline && npm run build` in a worktree builds both bundles. A test
+   keeps the flags and fails when a new web package brings an install script. The Worker
+   (apps/site) keeps its scripts: workerd downloads its binary there; it runs only on the
+   operator's machine, never in release.sh. The weekly round's release authority stays #131.

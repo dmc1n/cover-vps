@@ -26,4 +26,4 @@ jobs:
         with:
           node-version: 22
       - name: Web app type check and build
-        run: cd apps/web && npm ci --no-audit --no-fund && npm run build
+        run: cd apps/web && npm ci --ignore-scripts --no-audit --no-fund && npm run build

@@ -141,6 +141,9 @@ cd "$dir"
 ln -s "$REPO/models" models
 ln -s "$REPO/out" out
 ln -s "$REPO/deploy/.env" deploy/.env
-uv sync --all-packages --all-extras --frozen
-(cd apps/web && npm ci --no-audit --no-fund && npm run build)
+# production only (ADR-172): no test and lint tools in the live venv (the tests ran above, in the
+# repo); npm without install scripts: the only ones in apps/web's lock are esbuild's postinstall
+# (its binary comes from the optional @esbuild/<platform> package anyway) and macOS-only fsevents
+uv sync --all-packages --all-extras --frozen --no-dev
+(cd apps/web && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
 switch "$ver"
