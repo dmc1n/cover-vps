@@ -45,6 +45,7 @@ from urllib.parse import urlencode, urlparse
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 
 CONFIG = Path(__file__).resolve().parents[3] / "config"
 TEXTS_JSON = CONFIG / "embed_texts.json"
@@ -1552,7 +1553,13 @@ def install(app: FastAPI, auth: Any, data: Path, store: Any) -> None:  # noqa: C
         )
 
     @app.post("/embed/v1/checkout/{token}", include_in_schema=False)
-    async def checkout_post(token: str, request: Request) -> Response:  # noqa: C901
+    async def checkout_post(token: str, request: Request) -> Response:
+        # only the form is read on the event loop; Turnstile, Mollie, SQLite and the wait for a
+        # parallel request's payment block, so they run in the threadpool (review H1)
+        form = dict(await request.form())
+        return await run_in_threadpool(checkout_submit, token, request, form)
+
+    def checkout_submit(token: str, request: Request, form: dict[str, Any]) -> Response:  # noqa: C901
         origin = request.headers.get("origin")
         if origin is not None and norm_origin(origin) != norm_origin(site_base(request)):
             raise HTTPException(403, "request from another site")
@@ -1560,7 +1567,6 @@ def install(app: FastAPI, auth: Any, data: Path, store: Any) -> None:  # noqa: C
         lang, s = row["lang"], site["settings"]
         t = texts(lang, s["texts"])
         theme = s["theme"]
-        form = await request.form()
         v = {
             k: str(form.get(k) or "").strip()[:2000]
             for k in (

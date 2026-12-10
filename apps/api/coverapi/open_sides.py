@@ -177,7 +177,7 @@ def _note_groups(d: Path, groups: list[str], was: list[str], who: str) -> None:
 
     if groups == was or not (d / "desk.json").is_file():
         return
-    with desk._lock:
+    with desk._locked(d):
         st = desk.state(d)
         st["history"].append({"action": "zip set group", "by": who, "time": time.time(),
                               "text": f"{', '.join(groups) or 'none'} "

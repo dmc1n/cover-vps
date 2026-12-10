@@ -496,7 +496,10 @@ def install(app: FastAPI, auth: Any, store: Any) -> None:
     @app.put("/api/prices/draft")
     async def put_draft(request: Request) -> dict[str, Any]:
         admin = require(request, "admin")
-        body = await request.json()
+        try:
+            body = await request.json()
+        except ValueError:  # not JSON: a 400 like its siblings, never a 500 (review L1)
+            body = None
         data = body.get("data") if isinstance(body, dict) else None
         if not isinstance(data, dict):
             raise HTTPException(400, "send {data: the price set}")

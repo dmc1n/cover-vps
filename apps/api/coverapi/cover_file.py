@@ -9,20 +9,24 @@ parameter save keeps `zip_groups`, a group save keeps the parameters).
 - `cover_lock(d)`   one re-entrant lock per cover folder (by its resolved path), in-process
 - `read_cover(p)`   the document, {} when missing, unreadable or not an object
 - `write_cover(p, doc, indent=2)`   never half written: a temp file of its own per write (two
-                    writers never share one), then `os.replace`
+                    writers never share one), then `os.replace` (`coverengine.atomic`, which
+                    the engine's `catalogue.set_info` uses too)
 
-Lock order: a cover's lock is taken before the Desk's `_lock`, never after it.
-Only the standard library: every module may import this one without a cycle.
+The catalogue info (`catalogue.set_info`: status, family, tags, notes) is one of these
+read-modify-writes as well: every API caller holds `cover_lock(d)` around it (review M1).
+Lock order: a cover's lock is taken before the Desk's `_lock`, never after it (`desk._locked`).
+Only the standard library and `coverengine.atomic`: every module may import this one without
+a cycle.
 """
 
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 import threading
 from pathlib import Path
 from typing import Any
+
+from coverengine.atomic import write_json
 
 _locks_guard = threading.Lock()
 _locks: dict[str, threading.RLock] = {}
@@ -44,11 +48,4 @@ def read_cover(path: Path) -> dict[str, Any]:
 
 
 def write_cover(path: Path, doc: dict[str, Any], indent: int = 2) -> None:
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".cover-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(json.dumps(doc, indent=indent) + "\n")
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    write_json(path, doc, indent=indent)

@@ -6525,6 +6525,13 @@ double zipper = € 1,995.85 B2C. The vent on each end wall stays on the removab
   counts its group saves: a load sent before one keeps the saved groups
   (`apps/web/src/openSidesState.ts`). Not covered: a second process (the CLI, scripts) writing
   the same cover.json at the same moment; a file lock is the better alternative if that happens.
+  Backend review M1 (10 Dec 2026): the catalogue info (`catalogue.set_info`: status, tags,
+  notes) is such a read-modify-write too. Its atomic write moved into the engine
+  (`coverengine/atomic.py`, which `cover_file.write_cover` uses), and every API caller holds the
+  cover's lock around it: `PUT /api/models/<id>/info`, a shop order's cover, a reference pair,
+  and the Desk, whose per-cover sections now take the cover's lock and then its own
+  (`desk._locked(d)`), so a Desk status change and a parameter save keep each other's change
+  (`apps/api/tests/test_cover_file_lock.py`).
   Tests: `engine/tests/test_connect.py`, `test_arrange_zip.py`, `apps/api/tests/test_zip_sets.py`,
   `test_open_sides_state.py`; browser: `apps/web/e2e/zip_group.py`; details in
   docs/plans/zip-sets.md.

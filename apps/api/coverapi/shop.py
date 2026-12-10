@@ -20,6 +20,7 @@ import secrets
 import sqlite3
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -28,6 +29,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from coverapi import shipping as delivery
 from coverapi import shop_legal
@@ -1030,7 +1032,10 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
     @app.put("/api/admin/shop/settings")
     async def put_settings(request: Request) -> dict[str, Any]:
         admin = require(request, "admin")
-        body = await request.json()
+        try:
+            body = await request.json()
+        except ValueError:  # not JSON: a 400, never a 500 (review L1)
+            body = None
         if not isinstance(body, dict):
             raise HTTPException(400, "settings: a JSON object")
         cur = auth.setting(SHOP_SETTING, {}) or {}
@@ -1433,7 +1438,17 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
         pid = str(form.get("id") or "")
         if not re.fullmatch(r"tr_[A-Za-z0-9]{4,40}", pid):
             raise HTTPException(400, "no payment id")
-        pay = mollie("GET", f"/payments/{pid}")  # never trust the webhook: ask Mollie
+        # asking Mollie, SQLite and the mails block: in the threadpool, never on the event loop,
+        # so a slow Mollie delays this request only (review H1)
+        return await run_in_threadpool(mollie_payment_changed, pid)
+
+    def mollie_payment_changed(pid: str) -> dict[str, Any]:
+        try:
+            pay = mollie("GET", f"/payments/{pid}")  # never trust the webhook: ask Mollie
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:  # not a payment Mollie knows: nothing of ours, and no retries
+                return {"ok": True}
+            raise
         status = {"paid": "paid", "failed": "failed", "canceled": "cancelled",
                   "expired": "cancelled"}.get(pay.get("status", ""), None)  # fmt: skip
         if status:
@@ -1786,6 +1801,7 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
         from coverengine.io.kind import confirm
 
         from coverapi import desk
+        from coverapi.cover_file import cover_lock, write_cover
         from coverapi.jobs import JobSpec
 
         with sqlite3.connect(auth.path) as db:
@@ -1828,16 +1844,18 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
         if cover(["import", str(src), "--out", str(model), "--units", "mm", "--up", "z"]):
             raise HTTPException(500, "the order's cover could not be made")
         confirm(model, "cover")
-        if qd["product"] in ("dining_set", "round_set"):
-            doc = json.loads((model / "cover.json").read_text())
-            doc.setdefault("parameters", {}).setdefault("features", {})["middle_cord"] = True
-            (model / "cover.json").write_text(json.dumps(doc, indent=2) + "\n")
         c = d["customer"]
         sizes = ", ".join(f"{k} {v}" for k, v in qd["sizes_cm"].items())
         support = d["quote"]["input"]["support"]
         notes = (f"Shop order {oid}: {c['name']} ({c['city']}), {qd['product']} {sizes}, "
                  f"{qd['colour']}, support {support}")  # fmt: skip
-        set_info(model, {"status": "draft", "tags": ["order", "shop"], "notes": notes})
+        # cover.json's read-modify-writes under the cover's lock, never half written (review M1)
+        with cover_lock(model):
+            if qd["product"] in ("dining_set", "round_set"):
+                doc = json.loads((model / "cover.json").read_text())
+                doc.setdefault("parameters", {}).setdefault("features", {})["middle_cord"] = True
+                write_cover(model / "cover.json", doc)
+            set_info(model, {"status": "draft", "tags": ["order", "shop"], "notes": notes})
         desk.mark_order(model, oid, who, learning, b2b)  # first in the Desk's queue (ADR-128)
         jobs.submit(JobSpec(model_id, ["hull", "cut", "flatten", "export"], {}))
         with sqlite3.connect(auth.path) as db:

@@ -56,6 +56,8 @@ import re
 import threading
 import time
 import warnings
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -81,6 +83,17 @@ PICTURE_FORMATS = ("JPEG", "PNG", "WEBP")
 WITH_PICTURES = ("reject", "note", "fit")
 MB = 1024 * 1024  # param-ok: bytes in a megabyte
 _lock = threading.RLock()
+
+
+@contextmanager
+def _locked(d: Path) -> Iterator[None]:
+    """The cover's lock, then the Desk's (the lock order of coverapi/cover_file.py): the Desk's
+    status reaches cover.json through `_catalogue`, a read-modify-write of that file, so it
+    may never wait for the cover's lock while holding the Desk's (review M1)."""
+    with cover_lock(d), _lock:
+        yield
+
+
 ARRANGEMENT_PREFIX = "arr-"
 ARRANGEMENT_JSON = "arrangement.json"  # as coverengine.arrange
 WAITING = "ai-checked"  # an arrangement sent to the Desk: ready for approval (ADR-115)
@@ -126,7 +139,7 @@ def _write(path: Path, doc: Any) -> None:
 
 
 def state(d: Path) -> dict[str, Any]:
-    with _lock:
+    with _locked(d):
         doc = _read(d / "desk.json")
         doc.setdefault("status", "new")
         doc.setdefault("history", [])
@@ -468,7 +481,7 @@ def reopen_if_changed(d: Path, learning: Path) -> dict[str, Any] | None:
         return None
     from coverengine.catalogue import set_info
 
-    with _lock:
+    with _locked(d):
         st = state(d)
         if st["status"] not in DONE:
             return None
@@ -499,7 +512,7 @@ def send(d: Path, user: Any, learning: Path, note: str = "") -> dict[str, Any]:
     if not ((d / "finished.json").is_file() and (d / "cut.dxf").is_file()):
         raise HTTPException(409, "build the cover first, then send it to the Desk")
     who = user.name or user.username
-    with _lock:
+    with _locked(d):
         st = state(d)
         if st["status"] in DONE:
             raise HTTPException(409, f"already {st['status']}: change it to send it again")
@@ -532,7 +545,7 @@ def mark_order(d: Path, order: int, who: str, learning: Path, b2b: bool = False)
     """A shop order's cover sent to production by someone in the studio (shop.py): on the Desk
     as an order, first in the queue, one click approves it. A cover the Desk already approved
     for its current cut stays approved (a catalogue cover cut again): only the order is noted."""
-    with _lock:
+    with _locked(d):
         st = state(d)
         now = time.time()
         before = {k: v for k, v in st.items() if k != "history"}
@@ -568,7 +581,7 @@ def arrangement_changed(
 
     who = user.name or user.username
     why = f"changed: {', '.join(what)}"
-    with _lock:
+    with _locked(d):
         st = state(d)
         if st["status"] in DONE:
             entry = _reopen(d, st, who, "changed after approval", why)
@@ -603,9 +616,9 @@ def arrangements_to_announce(models: Path) -> list[dict[str, Any]]:
 
 
 def mark_announced(models: Path, ids: list[str], when: float) -> None:
-    with _lock:
-        for model_id in ids:
-            d = models / model_id
+    for model_id in ids:
+        d = models / model_id
+        with _locked(d):
             st = state(d)
             if st.get("sent") and not st["sent"].get("announced"):
                 st["sent"]["announced"] = when
@@ -810,7 +823,7 @@ def apply(d: Path, a: Action, user: Any, learning: Path) -> dict[str, Any]:
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
     try:
-        with _lock:
+        with _locked(d):
             st = state(d)
             before = {k: v for k, v in st.items() if k != "history"}
             now = time.time()
@@ -1042,8 +1055,9 @@ def _catalogue(d: Path, status: str, set_info: Any) -> None:
     target = CATALOGUE.get(status, "draft")
     try:
         set_info(d, {"status": target})
-    except Exception:  # noqa: BLE001 - the desk's own state is what counts
-        pass
+    except Exception:  # noqa: BLE001 - the desk's own state is what counts: never blocking
+        # but never silent either (review M2): the catalogue status now disagrees with the Desk
+        log.exception("catalogue status of %s not set to %r (Desk: %s)", d.name, target, status)
 
 
 def _log(learning: Path, d: Path, entry: dict[str, Any]) -> None:
@@ -1217,7 +1231,7 @@ def correct(d: Path, fb: Feedback, user: Any, base: Path) -> dict[str, Any]:
              # the pictures, and where they are for a later fix to look at (ADR-096)
              "pictures": pictures, "picture_paths": picture_paths(d, pictures, base)}  # fmt: skip
     entry = {k: v for k, v in entry.items() if v not in (None, "", [], {})}
-    with _lock:
+    with _locked(d):
         path = d / "feedback.json"
         kept = json.loads(path.read_text("utf-8")) if path.is_file() else []
         kept.append(entry)
@@ -1547,7 +1561,7 @@ def gate(
         return
     user = current_user(request)
     if request.query_params.get("override") == "1" and user.may("admin"):
-        with _lock:
+        with _locked(d):
             st = state(d)
             before = {k: v for k, v in st.items() if k != "history"}
             st["history"].append({"action": "dxf override", "by": user.name or user.username,
