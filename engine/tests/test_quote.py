@@ -151,3 +151,15 @@ def test_every_cut_wall_fits_the_roll_one_way(product: str, given: dict) -> None
     for x in q["pieces"]:
         assert min(x["cut_width_cm"], x["cut_height_cm"]) <= roll, x
     assert any(x["name"] == "back-1" for x in q["pieces"])
+
+
+def test_a_wall_higher_than_long_gets_its_hem_below_and_fits_the_roll() -> None:
+    """Found by the property test (10 Dec 2026): a 136 x 143 cm item, 30 deep: its back wall is
+    145.5 high and 141 long; the hem was added to its length, so the cut (148.5 x 149) looked
+    wider than the roll both ways. The hem goes below: 144 wide, 153.5 high."""
+    q = quote.proposal("item", {"length_cm": 30, "width_cm": 136, "height_cm": 143}, PARAMS)
+    roll = float(PARAMS["roll.usable_width_mm"]) / 10
+    back = next(x for x in q["pieces"] if x["name"] == "back")
+    assert min(back["cut_width_cm"], back["cut_height_cm"]) <= roll
+    hem = float(PARAMS["hem.allowance_mm"]) / 10
+    assert max(back["cut_width_cm"], back["cut_height_cm"]) >= back["width_cm"] + hem
