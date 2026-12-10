@@ -1041,8 +1041,9 @@ def _catalogue(d: Path, status: str, set_info: Any) -> None:
     target = CATALOGUE.get(status, "draft")
     try:
         set_info(d, {"status": target})
-    except Exception:  # noqa: BLE001 - the desk's own state is what counts
-        pass
+    except Exception:  # noqa: BLE001 - the desk's own state is what counts: never blocking
+        # but never silent either (review M2): the catalogue status now disagrees with the Desk
+        log.exception("catalogue status of %s not set to %r (Desk: %s)", d.name, target, status)
 
 
 def _log(learning: Path, d: Path, entry: dict[str, Any]) -> None:

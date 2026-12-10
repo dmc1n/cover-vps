@@ -6,6 +6,7 @@ must not be lost to the Desk's stale read, nor the Desk's status to the save.
 """
 
 import json
+import logging
 import threading
 from pathlib import Path
 from typing import Any
@@ -93,3 +94,18 @@ def test_set_info_never_leaves_a_half_written_file(
     monkeypatch.undo()
     assert json.loads((d / "cover.json").read_text()) == before
     assert [p.name for p in d.iterdir()] == ["cover.json"]
+
+
+def test_a_failed_catalogue_sync_is_logged_and_the_desk_goes_on(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Review M2: cover.json that cannot take the Desk's status (here: not readable as a
+    cover) never blocks the Desk, and the mismatch is logged with its traceback."""
+    d = tmp_path / "models" / "chair-3"
+    d.mkdir(parents=True)
+    (d / "cover.json").write_text("[1, 2]")  # not an object: set_info raises
+    with caplog.at_level(logging.ERROR, logger="coverapi.desk"):
+        st = desk.mark_order(d, 9, "Rens", tmp_path / "learning")
+    assert st["status"] == desk.WAITING
+    rec = [r for r in caplog.records if "catalogue status of chair-3" in r.getMessage()]
+    assert rec and rec[0].exc_info is not None
