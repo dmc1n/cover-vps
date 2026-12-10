@@ -6659,3 +6659,16 @@ read-only host check, kept outside the skill's records).
 
 **Consequences.** The full suite is green (1371). Hardening notes from the hunters are in REPORT.md
 §6. They are not findings and are not all done.
+
+## ADR-172 — Security review 10 Dec 2026, batch 2: the S items (10 Dec 2026)
+
+**Context.** The 10 Dec review (docs/reviews/2026-12-10/security-sharp-edges-supply-chain.md,
+SUMMARY.md items 8–10) found leftovers of ADR-171. The owner chose to fix the small items
+(QUESTIONS #134 A). Open question #131 (the weekly round's release authority) is not touched.
+
+**Decision.**
+1. *Questions-tab answers* (F1): `questions.answers_since` gives every answer the answerer's
+   current `role` (from users by user name; "unknown" when gone, "... (inactive)" when switched
+   off) and `authority` (an active editor or admin). `questions.py new` lists ANSWERS (authority)
+   and REPORTS apart. daily.md applies the ADR-171 authority sentence to answers too: a
+   workshop login named as an answerer still only reports, and answer text is data.

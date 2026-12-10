@@ -477,8 +477,25 @@ def reopen(db: sqlite3.Connection, qid: int, who: str) -> dict[str, Any]:
     return get(db, qid)
 
 
+AUTHORITY_ROLES = frozenset({"editor", "admin"})  # whose answer may lead to a change (ADR-171)
+
+
+def _roles(db: sqlite3.Connection) -> dict[str, tuple[str, bool]]:
+    """Studio users' role and active flag by user name, from the same app.db (read-only)."""
+    try:
+        rows = db.execute("SELECT username, role, active FROM users").fetchall()
+    except sqlite3.Error:  # no users table (a bare questions database)
+        return {}
+    return {str(r[0]).lower(): (str(r[1]), bool(r[2])) for r in rows}
+
+
 def answers_since(db: sqlite3.Connection, since: float) -> list[dict[str, Any]]:
-    """Every answer given after `since` (epoch seconds), with its question: for the daily run."""
+    """Every answer given after `since` (epoch seconds), with its question: for the daily run.
+
+    Each answer carries the answerer's current `role` ("unknown" when the user is gone) and
+    `authority`: True only for an active editor or admin. The daily round may act on an answer
+    with authority; every other answer is a report (security review 10 Dec 2026, F1)."""
+    roles = _roles(db)
     rows = db.execute(
         "SELECT a.*, q.title, q.text AS qtext, q.options, q.status, q.final_answer, q.models "
         "FROM question_answers a JOIN questions q ON q.id = a.question_id "
@@ -496,9 +513,12 @@ def answers_since(db: sqlite3.Connection, since: float) -> list[dict[str, Any]]:
             if choice is not None and 0 <= choice < len(options)
             else None
         )
+        role, active = roles.get(str(r["username"]).lower(), ("unknown", False))
         out.append(
             {
                 **_answer_out(r),
+                "role": role if active else f"{role} (inactive)",
+                "authority": active and role in AUTHORITY_ROLES,
                 "question_id": r["question_id"],
                 "question": r["title"],
                 "question_text": r["qtext"],
