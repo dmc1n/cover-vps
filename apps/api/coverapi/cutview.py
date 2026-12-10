@@ -23,6 +23,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from coverengine.atomic import new_file_mode
 from coverengine.catalogue import revision_file, revisions
 from coverengine.export import cutview as cv
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -100,6 +101,7 @@ def _lock_for(key: str) -> threading.Lock:
 def _write_atomic(path: Path, text: str) -> None:
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=path.suffix)
     try:
+        os.fchmod(fd, new_file_mode())  # as an ordinary write: the shared data folder, ADR-182
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
         os.replace(tmp, path)

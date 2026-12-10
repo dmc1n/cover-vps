@@ -640,25 +640,33 @@ ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s
 
 
 def _env_file() -> Any:
-    from coverengine.params.registry import repo_root
+    """deploy/.env, or COVER_ENV_FILE (the service as `cover`: /etc/cover/cover.env, ADR-182)."""
+    from coverengine.params.registry import env_file
 
-    return repo_root() / "deploy" / ".env"
+    return env_file()
+
+
+def env_file_label() -> str:
+    """The secrets file's name for a message: "deploy/.env" or the full path of COVER_ENV_FILE."""
+    import os
+
+    return os.environ.get("COVER_ENV_FILE") or "deploy/.env"
 
 
 def _env_lines() -> list[str]:
     env = _env_file()
-    try:
-        text = env.read_text(encoding="utf-8-sig") if env.is_file() else ""  # -sig: a BOM
+    try:  # -sig: a BOM. A file the app may not read (/home behind ProtectHome) counts as empty
+        text = env.read_text(encoding="utf-8-sig") if env.is_file() else ""
     except (OSError, UnicodeDecodeError):
         return []
     return text.splitlines()
 
 
 def env_entries() -> dict[str, str]:
-    """deploy/.env as NAME -> value. One rule for every reader: `NAME=value`, also with
-    `export `, spaces around `=` and quotes around the value; comments skipped; the last line of
-    a name wins (security review 10 Dec 2026, F5: a slightly different line no longer reads as
-    "unset"). Never logged."""
+    """The secrets file (deploy/.env or COVER_ENV_FILE) as NAME -> value. One rule for every
+    reader: `NAME=value`, also with `export `, spaces around `=` and quotes around the value;
+    comments skipped; the last line of a name wins (security review 10 Dec 2026, F5: a slightly
+    different line no longer reads as "unset"). Never logged."""
     out: dict[str, str] = {}
     for line in _env_lines():
         if line.lstrip().startswith("#"):
@@ -673,7 +681,7 @@ def env_entries() -> dict[str, str]:
 
 
 def env_state(name: str) -> str:
-    """ "set", "missing", or "unreadable": deploy/.env names it on a line the reader cannot
+    """ "set", "missing", or "unreadable": the secrets file names it on a line the reader cannot
     parse (e.g. `NAME: value`), so the app would take it as unset. The value is never read out."""
     import os
 
@@ -685,8 +693,8 @@ def env_state(name: str) -> str:
 
 
 def env_value(name: str) -> str:
-    """A key from the environment, else from deploy/.env (as the AI's keys): the app runs as a
-    service that does not load that file itself. Never logged."""
+    """A key from the environment (systemd's EnvironmentFile= for the service as `cover`), else
+    from the secrets file (deploy/.env or COVER_ENV_FILE, ADR-182). Never logged."""
     import os
 
     return os.environ.get(name, "") or env_entries().get(name, "")

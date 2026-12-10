@@ -10,7 +10,7 @@
 # by itself, and the script says so (release.sh --switch, ADR-129).
 set -euo pipefail
 
-RELEASES=${COVER_RELEASES:-$HOME/releases}
+RELEASES=${COVER_RELEASES:-$HOME/releases}  # also when ~/releases links to /srv/cover/releases (ADR-182)
 here=$(dirname "$(readlink -f "$0")")
 live=$(basename "$(readlink "$RELEASES/current" 2>/dev/null || echo none)")
 

@@ -1,9 +1,10 @@
 """The studio's home-screen icons (ADR-154): the s2dio mark on white, 180 px (iOS), 192 and 512 px
 (the web app manifest; maskable: the mark inside the middle 60 %, the safe zone is 80 %).
 
-Runs in the Playwright image (a real browser draws the SVG):
+Runs in the Playwright image (a real browser draws the SVG); docker-env.sh picks system or rootless
+Docker and the flags that keep the files yours (ADR-182):
 
-    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/repo" \\
+    . scripts/docker-env.sh && docker run --rm "${DOCKER_AS_ME[@]}" -e HOME=/tmp -v "$PWD:/repo" \\
       mcr.microsoft.com/playwright/python:v1.63.0-noble \\
       bash -c "pip install -q --user playwright==1.63.0 && python /repo/scripts/app_icons.py"
 """

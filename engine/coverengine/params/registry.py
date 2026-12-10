@@ -69,6 +69,14 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
+def env_file() -> Path:
+    """The secrets file every reader uses: COVER_ENV_FILE when set (the service as user `cover`:
+    /etc/cover/cover.env, which systemd also loads with EnvironmentFile=), else the repository's
+    deploy/.env (ADR-182). A variable in the environment always wins over the file."""
+    env = os.environ.get("COVER_ENV_FILE")
+    return Path(env) if env else repo_root() / "deploy" / ".env"
+
+
 def default_config_path() -> Path:
     env = os.environ.get("COVER_DEFAULTS")
     return Path(env) if env else repo_root() / "config" / "defaults.yaml"

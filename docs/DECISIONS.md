@@ -6840,3 +6840,58 @@ layout over every product and size at 10 cm steps). The row layout stays as info
 - Prices move: at the default sizes −10 % (sofa) to +16 % (item); per size the fabric part moves
   between about −22 % and +32 % against the row layout. `quote.layout_pct` sets the level.
 - Calculated catalogue covers (finished.json costing, ADR-166 nest) are not affected.
+
+## ADR-182 — Cover Studio runs as the service user `cover`; rootless Docker for dev (10 Dec 2026)
+
+**Context.** Everything ran as `dev`: the studio (cover-web), the crons, the Claude rounds and
+sessions. `dev` is in the docker group (root without a password) and has `sudo ALL`, so a flaw in
+the app (uploads, the agent API, MCP) could reach the whole server (ADR-171 host check, review 10
+Dec F2). Rick chose plan A (question #132), rootless Docker for `dev`, and that `dev` keeps
+`sudo ALL` with a password, `NOPASSWD` only for `systemctl restart cover-web`.
+
+**Decision.**
+- cover-web runs as `cover` (system user, no shell, no home, no sudo, no docker) from
+  `/srv/cover/releases/current` (dev:cover 2750), data in `/srv/cover/data` (cover:cover 2770,
+  setgid, `dev` in the group `cover`), secrets in `/etc/cover/cover.env` (root:cover 640,
+  `EnvironmentFile=`). The unit (deploy/cover-web.service) adds `ProtectHome=yes`,
+  `ProtectSystem=strict`, `ReadWritePaths=/srv/cover/data`, `UMask=0007`, `PrivateDevices`,
+  `ProtectKernelModules/Logs`, `ProtectClock`, `ProtectHostname`, `RestrictRealtime`,
+  `RestrictNamespaces`, an empty capability set, and `CacheDirectory=cover` as HOME and caches.
+  The old unit stays as deploy/cover-web-dev.service for the undo.
+- One secrets reader: `coverengine.params.registry.env_file()` is `COVER_ENV_FILE` when set (the
+  unit sets it to the EnvironmentFile), else `deploy/.env`; the environment wins over the file.
+  The config check (ADR-172) names the file it read.
+- Files in a shared data folder are the group's too: app.db 0660 when its folder is setgid
+  (else 0600, ADR-048); atomic writes take the umask instead of mkstemp's 0600; housekeeping,
+  rounds and backup's last_backup.txt keep group rights.
+- `release.sh` works by the releases' real path; outside the home folder it builds with a Python
+  in `/srv/cover/python` and refuses (`--check-build`) a release whose Python or scripts name
+  /home; `--build vX` builds an existing tag without testing, tagging or switching; a release
+  whose unit runs as `cover` is never installed over the old unit by the script.
+- The live models (`~/cover-pattern-engine/models`) move into the data; the repository and
+  `~/cover-data` keep working through links. The drawings' index is read from the data first.
+- Docker: `scripts/docker-env.sh` uses dev's rootless daemon when it runs and drops `--user`
+  there (the container's root is dev on the host); e2e reaches the app as 10.0.2.2.
+- The move itself is a person's: `scripts/move-to-cover-user.sh` prints the steps (trial on port
+  18080 as `cover` before any downtime, the switch of 2-3 minutes, rootless Docker, then
+  `gpasswd -d dev docker`) and the undo; `--check` reports readiness read-only, comparing the
+  secrets files by variable names only.
+
+**Consequences.**
+- After the switch a secret is changed with `sudoedit /etc/cover/cover.env` and a restart; once
+  `deploy/.env` is a link to it, dev's tools read the same file.
+- Every `dev` process started before the group change (tmux server, Claude sessions) must be
+  restarted to write the data; the crons get the group themselves.
+- Rollback after the switch can only go to releases built in /srv (the live one at the switch
+  and newer); the older ones stay in `~/releases.old` until the undo window ends.
+- Rootless Docker keeps its own images (~/.local/share/docker): the Playwright image is pulled
+  again. Bind-mounted files are written as dev; a container `--user` other than root would write
+  as an unnamed sub-uid.
+- Better later: trim `/etc/cover/cover.env` to the app's own keys; `SystemCallFilter`,
+  `MemoryDenyWriteExecute`, `RestrictAddressFamilies` after a trial with the job children.
+
+**Tests.** apps/api/tests/test_service_user.py (the unit's keys and no /home, COVER_ENV_FILE and
+the Turnstile check after the switch, file modes, app.db, the drawings' index, the move script
+prints in order, `--check` changes nothing and shows names only, the trial unit);
+engine/tests/test_release_script.py (a release naming /home refused outside the home folder,
+releases through a link, no old-style install of a `cover` unit).

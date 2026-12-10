@@ -45,15 +45,15 @@ def _process_start() -> float | None:
 
 
 def configured() -> bool:
-    """Modal's keys: from the environment, or deploy/.env (as the AI's key; the service and the
-    releases see that file too). Put into the environment, where Modal looks for them."""
+    """Modal's keys: from the environment, or the secrets file (`env_file()`: deploy/.env or
+    COVER_ENV_FILE, as the AI's key; ADR-182). Put into the environment, where Modal looks."""
     import os
 
-    from coverengine.ai import repo_root
+    from coverengine.params.registry import env_file
 
     names = ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET")
-    env = repo_root() / "deploy" / ".env"
-    if not all(os.environ.get(n) for n in names) and env.is_file():
+    env = env_file()
+    if not all(os.environ.get(n) for n in names) and os.access(env, os.R_OK) and env.is_file():
         for line in env.read_text(encoding="utf-8").splitlines():
             k, _, v = line.partition("=")
             if k.strip() in names and v.strip():

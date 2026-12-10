@@ -6,6 +6,9 @@
 #
 #   scripts/release.sh v1.0.0 "what is new, in one line"
 #   scripts/release.sh --switch v1.0.0      only switch the app to a release built before
+#   scripts/release.sh --build v1.0.0       only build an existing tag into $RELEASES (no tests,
+#                                           tag, push or switch; the move to user `cover`, ADR-182)
+#   scripts/release.sh --check-build v1.0.0 can the service as `cover` run that folder? (below)
 #   scripts/rollback.sh                     back to the release before (see there)
 #
 # If the restart fails, or the app does not answer as that release within a minute, it is switched
@@ -14,6 +17,12 @@
 # sudo: only `sudo systemctl restart cover-web` is allowed without a password on the server.
 # The first install of the service file (cp + daemon-reload) needs a person: the script sees
 # that before it changes anything and prints the commands instead of failing half-way.
+#
+# Where the releases live (ADR-182): $COVER_RELEASES or ~/releases, which after the move to the
+# service user `cover` is a link to /srv/cover/releases (dev:cover 2750). The folder is used by its
+# real path, so a release's Python environment never names /home (the service cannot see /home:
+# ProtectHome). Outside the home folder the release gets its Python from /srv/cover/python
+# ($COVER_PYTHON_DIR) and is made readable for the group `cover`, never for others.
 set -euo pipefail
 
 REPO=${COVER_REPO:-$HOME/cover-pattern-engine}
@@ -23,6 +32,72 @@ HEALTH_TRIES=${COVER_HEALTH_TRIES:-60}  # seconds to wait for the app to answer
 UNIT=/etc/systemd/system/cover-web.service
 
 die() { echo "release: $*" >&2; exit 1; }
+
+mkdir -p "$RELEASES"
+RELEASES=$(cd "$RELEASES" && pwd -P)  # the real folder: /srv/cover/releases, not ~/releases
+case "$RELEASES/" in
+  "$(cd "$HOME" && pwd -P)"/*) OUTSIDE_HOME=0 ;;
+  *) OUTSIDE_HOME=1 ;;
+esac
+PYTHON_DIR=${COVER_PYTHON_DIR:-$(dirname "$RELEASES")/python}
+
+check_build() {  # $1 = a release folder: would the service as `cover` (no /home) run it?
+  local dir=$1 bad=() py
+  [ -d "$dir/.venv" ] || die "${dir##*/} is not built in $RELEASES"
+  [ "$OUTSIDE_HOME" = 1 ] || return 0  # in the home folder: the service runs as dev, as before
+  py=$(readlink -f "$dir/.venv/bin/python" || true)
+  case "$py" in /home/*|"") bad+=("its Python is ${py:-missing}") ;; esac
+  head -1 "$dir/.venv/bin/cover-web" 2>/dev/null | grep -q '^#!/home/' &&
+    bad+=("cover-web starts $(head -1 "$dir/.venv/bin/cover-web")")
+  grep -qs '^/home/' "$dir"/.venv/lib/python*/site-packages/*.pth &&
+    bad+=("a .pth file names /home")
+  if [ "${#bad[@]}" -gt 0 ]; then
+    printf 'release: %s would not run as user cover (no /home): %s\n' "${dir##*/}" "${bad[*]}" >&2
+    return 1
+  fi
+}
+
+share_with_group() {  # $1 = a release folder: the group of $RELEASES reads it, nobody else
+  local dir=$1 group
+  group=$(stat -c %G "$RELEASES")
+  [ "$OUTSIDE_HOME" = 1 ] || return 0
+  if [ "$group" != "$(id -gn)" ] && id -nG | tr ' ' '\n' | grep -qx "$group"; then
+    chgrp -R "$group" "$dir"
+  fi
+  chmod -R g+rX,g-w "$dir"
+  chmod o-rwx "$dir"
+}
+
+build() {  # $1 = an existing tag: its own folder with its own Python environment and web pages
+  local ver=$1 dir=$RELEASES/$1
+  [ ! -e "$dir" ] || die "$dir exists already"
+  umask 0027  # the group (cover) reads the code, others nothing
+  git -C "$REPO" worktree add --detach "$dir" "$ver"
+  cd "$dir"
+  # the data and the secrets stay outside the release (the service as `cover` uses neither link:
+  # COVER_DATA_DIR and /etc/cover/cover.env, ADR-182)
+  ln -s "$REPO/models" models
+  ln -s "$REPO/out" out
+  ln -s "$REPO/deploy/.env" deploy/.env
+  local py=()
+  if [ "$OUTSIDE_HOME" = 1 ] && [ -z "${UV_PYTHON_INSTALL_DIR:-}" ]; then
+    [ -d "$PYTHON_DIR" ] && [ -w "$PYTHON_DIR" ] ||
+      die "$PYTHON_DIR is missing or not writable: the releases outside the home folder need a Python there (scripts/move-to-cover-user.sh)"
+    export UV_PYTHON_INSTALL_DIR=$PYTHON_DIR
+  fi
+  if [ -n "${UV_PYTHON_INSTALL_DIR:-}" ]; then
+    uv python install --no-bin "$(cat .python-version)"
+    py=(--managed-python)
+  fi
+  # production only (ADR-172): no test and lint tools in the live venv (the tests ran in the repo);
+  # npm without install scripts: the only ones in apps/web's lock are esbuild's postinstall
+  # (its binary comes from the optional @esbuild/<platform> package anyway) and macOS-only fsevents
+  uv sync --all-packages --all-extras --frozen --no-dev "${py[@]}"
+  (cd apps/web && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
+  if [ -n "${UV_PYTHON_INSTALL_DIR:-}" ]; then share_with_group "$UV_PYTHON_INSTALL_DIR"; fi
+  share_with_group "$dir"
+  check_build "$dir" || die "${dir##*/} is built but cannot run as user cover; nothing was switched"
+}
 
 healthy() {  # the app answers as release $1 within HEALTH_TRIES seconds
   local body
@@ -46,8 +121,18 @@ point() {  # ~/releases/current -> $1, atomically
 }
 
 needs_person() {  # the service does not run from ~/releases/current yet: print what a person runs
-  local target=$1
-  if [ "$(systemctl show -p WorkingDirectory --value cover-web)" != "$RELEASES/current" ]; then
+  local target=$1 workdir
+  workdir=$(systemctl show -p WorkingDirectory --value cover-web)
+  # the same folder by its real path (~/releases is a link to /srv/cover/releases, ADR-182)
+  if [ "$(readlink -m "$workdir")" != "$(readlink -m "$RELEASES/current")" ]; then
+    if grep -qx 'User=cover' "$target/deploy/cover-web.service" 2>/dev/null &&
+      [ "$(systemctl show -p User --value cover-web)" != cover ]; then
+      # this release's unit runs as `cover`, the server's does not yet: that is the move (ADR-182)
+      echo "release: the service cover-web does not run as user cover from $RELEASES yet;" \
+        "${target##*/} is built, nothing was switched. The move is a person's: run" \
+        "scripts/move-to-cover-user.sh (it prints the steps) and --check" >&2
+      exit 2
+    fi
     # the first release: the service must run from ~/releases/current. Installing the service
     # file needs sudo with a password: a person does it, nothing is changed here
     cat >&2 <<EOF
@@ -71,6 +156,7 @@ EOF
 switch() {  # point ~/releases/current at $1 and restart the app; back to the one before if it fails
   local target=$RELEASES/$1 before prev
   [ -d "$target/.venv" ] || die "$1 is not built in $RELEASES"
+  check_build "$target" || die "$1 not switched"
   before=$(readlink "$RELEASES/current" 2>/dev/null || true)
   prev=${before##*/}
   needs_person "$target"
@@ -105,15 +191,26 @@ switch() {  # point ~/releases/current at $1 and restart the app; back to the on
   exit 1
 }
 
-if [ "${1:-}" = "--switch" ]; then
-  switch "${2:?which release, e.g. v1.0.0}"
-  exit 0
-fi
+case "${1:-}" in
+  --switch)
+    switch "${2:?which release, e.g. v1.0.0}"
+    exit 0 ;;
+  --check-build)
+    check_build "$RELEASES/${2:?which release, e.g. v1.0.0}"
+    echo "release: ${2} can run as user cover (or runs from the home folder as dev)"
+    exit 0 ;;
+  --build)  # an existing tag into $RELEASES; the first one there becomes its current
+    ver=${2:?which release, e.g. v1.0.0}
+    git -C "$REPO" rev-parse -q --verify "refs/tags/$ver" >/dev/null || die "no tag $ver"
+    build "$ver"
+    [ -e "$RELEASES/current" ] || point "$RELEASES/$ver"
+    echo "release: $ver built in $RELEASES (current -> $(basename "$(readlink "$RELEASES/current")"))"
+    exit 0 ;;
+esac
 
 ver=${1:?version, e.g. v1.0.0}
 note=${2:?one line: what is new}
 [[ $ver =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "a version looks like v1.2.3"
-mkdir -p "$RELEASES"
 cd "$REPO"
 [ "$(git branch --show-current)" = main ] || die "releases come from main"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || die "commit the changes first"
@@ -134,16 +231,5 @@ fi
 git tag -a "$ver" -m "$note"
 git push origin main "$ver"
 
-dir=$RELEASES/$ver
-git worktree add --detach "$dir" "$ver"
-cd "$dir"
-# the data and the secrets stay outside the release
-ln -s "$REPO/models" models
-ln -s "$REPO/out" out
-ln -s "$REPO/deploy/.env" deploy/.env
-# production only (ADR-172): no test and lint tools in the live venv (the tests ran above, in the
-# repo); npm without install scripts: the only ones in apps/web's lock are esbuild's postinstall
-# (its binary comes from the optional @esbuild/<platform> package anyway) and macOS-only fsevents
-uv sync --all-packages --all-extras --frozen --no-dev
-(cd apps/web && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
+build "$ver"
 switch "$ver"

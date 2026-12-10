@@ -35,7 +35,7 @@ def shop_live(s: dict[str, Any]) -> bool:
 
 def turnstile(auth: Any) -> list[dict[str, str]]:
     """F5: Turnstile is off when its secret reads as empty; say so instead of failing open."""
-    from coverapi.security import env_state, env_value
+    from coverapi.security import env_file_label, env_state, env_value
 
     secret, site = env_state("TURNSTILE_SECRET_KEY"), env_state("TURNSTILE_SITE_KEY")
     live = shop_live(_shop(auth))
@@ -46,7 +46,7 @@ def turnstile(auth: Any) -> list[dict[str, str]]:
                 _w(
                     "turnstile",
                     ERROR,
-                    f"deploy/.env names {name} on a line the app cannot "
+                    f"{env_file_label()} names {name} on a line the app cannot "
                     "read (write it as NAME=value): Turnstile is treated as off",
                 )
             )
