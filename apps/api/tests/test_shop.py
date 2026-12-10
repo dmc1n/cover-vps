@@ -245,6 +245,77 @@ def _paid_by_mollie(app: Any, oid: int, total: float) -> None:
     assert r.status_code == 200, r.text
 
 
+def _order_with_payment(app: Any, pid: str, total: float = 99.5) -> int:
+    import sqlite3
+
+    with sqlite3.connect(app.state.auth.path) as db:
+        cur = db.execute(
+            "INSERT INTO orders (created, token, status, email, data, total_eur, updated, "
+            "mollie_id) VALUES (1, 't0k3n-for-the-webhook', 'awaiting_payment', "
+            "'anna@example.com', '{}', ?, 1, ?)",
+            (total, pid),
+        )
+        return int(cur.lastrowid or 0)
+
+
+def _order_status(app: Any, oid: int) -> str:
+    import sqlite3
+
+    with sqlite3.connect(app.state.auth.path) as db:
+        return str(db.execute("SELECT status FROM orders WHERE id=?", (oid,)).fetchone()[0])
+
+
+def test_a_slow_mollie_keeps_the_rest_of_the_app_answering(
+    app: Any, slow_upstream: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review H1: the webhook asks Mollie off the event loop, so a probe request is answered
+    while Mollie still thinks; the payment is booked once Mollie answers."""
+    from coverapi import mailer
+
+    monkeypatch.setattr(mailer, "configured", lambda auth: False)
+    oid = _order_with_payment(app, "tr_slowmollie1")
+    pay = {"status": "paid", "amount": {"value": "99.50", "currency": "EUR"},
+           "metadata": {"order": oid}, "mode": "none"}  # fmt: skip
+    upstream = slow_upstream(json.dumps(pay).encode())
+    hook, probe = upstream.race(app, "POST", "/api/shop/mollie", data={"id": "tr_slowmollie1"})
+    assert probe.status_code == 200
+    assert upstream.freed == [True], "the probe waited for Mollie: the event loop was blocked"
+    assert hook.status_code == 200, hook.text
+    assert upstream.urls == ["https://api.mollie.com/v2/payments/tr_slowmollie1"]
+    assert _order_status(app, oid) == "waiting_production"
+
+
+def test_a_webhook_for_a_payment_mollie_does_not_know_is_answered_and_changes_nothing(
+    app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review H1: Mollie answers 404 for an id that is not a payment: 200 (no 500, so no
+    retries that make us ask again), no order touched, no mail."""
+    import urllib.error
+    from email.message import Message
+
+    from coverapi import mailer
+
+    sent: list[Any] = []
+    monkeypatch.setattr(mailer, "queue", lambda *a, **k: sent.append(a))
+    oid = _order_with_payment(app, "tr_ourpayment1")
+
+    def not_found(req: Any, *a: Any, **k: Any) -> Any:
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", Message(), None)
+
+    monkeypatch.setattr("urllib.request.urlopen", not_found)
+    r = TestClient(app).post("/api/shop/mollie", data={"id": "tr_unknown1234"})
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert _order_status(app, oid) == "awaiting_payment" and sent == []
+
+    def down(req: Any, *a: Any, **k: Any) -> Any:  # Mollie itself in trouble: let it retry
+        raise urllib.error.HTTPError(req.full_url, 503, "Unavailable", Message(), None)
+
+    monkeypatch.setattr("urllib.request.urlopen", down)
+    client = TestClient(app, raise_server_exceptions=False)
+    assert client.post("/api/shop/mollie", data={"id": "tr_ourpayment1"}).status_code == 500
+    assert _order_status(app, oid) == "awaiting_payment"
+
+
 def test_the_shop_speaks_every_language_and_the_ai_fills_them_in(
     app: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

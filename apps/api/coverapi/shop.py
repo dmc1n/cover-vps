@@ -20,6 +20,7 @@ import secrets
 import sqlite3
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -28,6 +29,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from coverapi import shipping as delivery
 from coverapi import shop_legal
@@ -1382,7 +1384,17 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
         pid = str(form.get("id") or "")
         if not re.fullmatch(r"tr_[A-Za-z0-9]{4,40}", pid):
             raise HTTPException(400, "no payment id")
-        pay = mollie("GET", f"/payments/{pid}")  # never trust the webhook: ask Mollie
+        # asking Mollie, SQLite and the mails block: in the threadpool, never on the event loop,
+        # so a slow Mollie delays this request only (review H1)
+        return await run_in_threadpool(mollie_payment_changed, pid)
+
+    def mollie_payment_changed(pid: str) -> dict[str, Any]:
+        try:
+            pay = mollie("GET", f"/payments/{pid}")  # never trust the webhook: ask Mollie
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:  # not a payment Mollie knows: nothing of ours, and no retries
+                return {"ok": True}
+            raise
         status = {"paid": "paid", "failed": "failed", "canceled": "cancelled",
                   "expired": "cancelled"}.get(pay.get("status", ""), None)  # fmt: skip
         if status:

@@ -408,6 +408,32 @@ def test_our_checkout_in_the_dealers_look(app: Any) -> None:
     assert r.status_code == 409
 
 
+def test_a_slow_turnstile_keeps_the_rest_of_the_app_answering(
+    app: Any, slow_upstream: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review H1: the hosted checkout's Turnstile check (and Mollie, and the wait for a
+    parallel request) run off the event loop: a probe is answered while Cloudflare thinks."""
+    admin = _admin(app)
+    site = _site(app, admin, {"checkout": "ours", "end_action": "checkout"})
+    _live(app)
+    c = TestClient(app)
+    h = {"origin": DEALER}
+    key = site["public_key"]
+    q = _ok(c.post(f"/api/embed/v1/{key}/quote", json=SOFA, headers=h))
+    url = _ok(c.post(f"/api/embed/v1/{key}/checkout", json={"quote_id": q["id"]}, headers=h))
+    path = "/" + url["checkout_url"].split("://", 1)[1].split("/", 1)[1]
+    monkeypatch.setenv("TURNSTILE_SECRET_KEY", "test-secret")
+    upstream = slow_upstream(b'{"success": true}')
+    form = {"name": "Eva", "email": "eva@example.com", "street": "Laan 2", "postcode": "1234 AB",
+            "city": "Utrecht", "country": "NL", "terms": "1",
+            "cf-turnstile-response": "tok"}  # fmt: skip
+    done, probe = upstream.race(app, "POST", path, data=form)
+    assert probe.status_code == 200
+    assert upstream.freed == [True], "the probe waited for Turnstile: the event loop was blocked"
+    assert upstream.urls == ["https://challenges.cloudflare.com/turnstile/v0/siteverify"]
+    assert done.status_code == 303 and "/embed/v1/order/" in done.headers["location"]
+
+
 def test_order_sent_to_the_dealer_and_confirmed(app: Any) -> None:
     admin = _admin(app)
     site = _site(app, admin, {"checkout": "dealer", "end_action": "send_order"})
