@@ -625,10 +625,29 @@ def create_app(
     return app
 
 
+LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
+
+
+def login_required_for(host: str) -> bool:
+    """COVER_LOGIN=off (every caller is the local admin) is honoured only on a loopback address:
+    with any other COVER_HOST the server refuses to start (security review 10 Dec 2026, F6;
+    ADR-172). Anything but "off" keeps the login on."""
+    if os.environ.get("COVER_LOGIN", "on") != "off":
+        return True
+    if host.strip().strip("[]").lower() not in LOOPBACK_HOSTS:
+        raise SystemExit(
+            f"COVER_LOGIN=off is only allowed on a loopback address, not COVER_HOST={host!r}: "
+            "everyone who reaches the server would be an admin"
+        )
+    return False
+
+
 def default_app() -> FastAPI:
     data = Path(os.environ.get("COVER_DATA_DIR", repo_root() / "data"))
     web = Path(os.environ.get("COVER_WEB_DIR", repo_root() / "apps" / "web" / "dist"))
-    login = os.environ.get("COVER_LOGIN", "on") != "off"
+    # `uvicorn coverapi.main:default_app --factory --host X` binds where uvicorn is told, which
+    # the app cannot see: the check reads COVER_HOST (default 127.0.0.1), as cover-web does
+    login = login_required_for(os.environ.get("COVER_HOST", "127.0.0.1"))
     return create_app(data, web, login_required=login)
 
 

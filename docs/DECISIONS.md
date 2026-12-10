@@ -6685,3 +6685,7 @@ SUMMARY.md items 8–10) found leftovers of ADR-171. The owner chose to fix the 
    booleans ("1", "true", "yes", "on"; anything else off). PREVIEW = "0" was read as on and opened
    the preview-only paths (agent API, demo dealers, the preview's own build). Live is unchanged:
    wrangler.toml sets AGENT_API = "1" and PREVIEW only on the preview, as "1".
+4. *Login off* (F6): `main.login_required_for` honours COVER_LOGIN=off only with COVER_HOST on a
+   loopback address (127.0.0.1, ::1, localhost); otherwise `cover-web` refuses to start. The e2e
+   scripts run on the default 127.0.0.1 and are unchanged; production has COVER_LOGIN=on. Not
+   done: `create_app`'s library default `login_required=False` stays (the tests rely on it).
