@@ -8,6 +8,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Drape, fileUrl, Rain } from "./api";
 import { GlLost, pixelRatio, watchContext } from "./gl";
+import { zipperGroup, type Zipper } from "./zippers3d";
 
 // The 3D view: the furniture, the cover surface (water spots in red) and the panels, each a
 // layer that can be switched on and off. The GLB files are in metres, Y up.
@@ -245,6 +246,15 @@ const remember = (key: string, on: boolean) => {
   }
 };
 const dimsSaved = () => saved(DIMS_KEY);
+// each open side's zipper (zippers.json, ADR-180): on unless switched off in this browser
+const ZIPS_KEY = "viewer.zippers";
+const zipsSaved = () => {
+  try {
+    return localStorage.getItem(ZIPS_KEY) !== "0";
+  } catch {
+    return true;
+  }
+};
 
 function label(text: string, size: number): THREE.Sprite {
   const c = document.createElement("canvas");
@@ -365,6 +375,7 @@ export function Viewer({
   const [showLogo, setShowLogo] = useState(logoSaved);
   const [logoState, setLogoState] = useState<LogoState>("none");
   const [showDims, setShowDims] = useState(dimsSaved);
+  const [showZips, setShowZips] = useState(zipsSaved);
   const [unfolding, setUnfolding] = useState(false);
   const [measuring, setMeasuring] = useState(false);
   const [ventSizes, setVentSizes] = useState(() => saved(VENT_SIZES_KEY));
@@ -875,6 +886,34 @@ export function Viewer({
     };
   }, [showVents, showLogo, id, stamp, files, glGen]);
 
+  // each open side's zipper (zippers.json, ADR-180): on by default when the cover has any
+  const hasZips = files.includes("zippers.json");
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!showZips || !scene || !hasZips) return;
+    let alive = true;
+    let group: THREE.Group | null = null;
+    fetch(`${fileUrl(id, "zippers.json")}?v=${stamp}`)
+      .then((r) => (r.ok ? r.json() : { zippers: [] }))
+      .then((doc: { zippers?: Zipper[] }) => {
+        if (!alive || !sceneRef.current) return;
+        group = zipperGroup(doc.zippers ?? []);
+        sceneRef.current.add(group);
+        // for the browser check (e2e/desk_zip_panel.py): how many zippers are drawn
+        if (canvasRef.current)
+          canvasRef.current.dataset.zippers = String(group.children.length);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+      if (canvasRef.current) canvasRef.current.dataset.zippers = "0";
+      if (group) {
+        scene.remove(group);
+        disposeObject(group);
+      }
+    };
+  }, [showZips, hasZips, id, stamp, glGen]);
+
   // the overall dimensions, on request: measured on the cover (its pieces, else its surface)
   useEffect(() => {
     const scene = sceneRef.current;
@@ -1058,6 +1097,20 @@ export function Viewer({
                 </Info>
               </>
             )}
+            {hasZips && (
+              <label title="Where each open side's zipper runs: up the removable wall, over the top and down, a slider at each end">
+                <input
+                  type="checkbox"
+                  data-testid="zippers-toggle"
+                  checked={showZips}
+                  onChange={(e) => {
+                    setShowZips(e.target.checked);
+                    remember(ZIPS_KEY, e.target.checked);
+                  }}
+                />
+                Zippers
+              </label>
+            )}
             <label title="The cover's overall length, depth and height in cm, to compare with the drawing">
               <input
                 type="checkbox"
@@ -1092,6 +1145,20 @@ export function Viewer({
             }}
           >
             <Icon name="vents" /> Vents
+          </button>
+        )}
+        {hasZips && (
+          <button
+            className={`sm ${showZips ? "on" : ""}`}
+            aria-pressed={showZips}
+            data-testid="zippers-button"
+            title="Where each open side's zipper runs: up the removable wall, over the top and down"
+            onClick={() => {
+              setShowZips(!showZips);
+              remember(ZIPS_KEY, !showZips);
+            }}
+          >
+            <Icon name="zipper" /> Zippers
           </button>
         )}
         <button

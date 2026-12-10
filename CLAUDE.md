@@ -353,6 +353,18 @@ apps/web/e2e/bbq.py                         the configurator's barbecue option i
 3D view → Show ▾ → Logo                    each vent's logo on its sewn hood, from finished.json's logos_mm (vents.json
                                              format 3), the cover page and the Desk card (ADR-146)
 apps/web/e2e/vent_logo.py                   the Logo layer in a real browser, a cover's 3D tab and a Desk card (ADR-146)
+3D view → Zippers; Show ▾ → Zippers          each open side's zipper on the cover page's and the Desk card's 3D, on by default:
+                                             finished.json openings' run_3d_mm (cover export, from panels.npz's seam edges,
+                                             connect.runs_3d), served as zippers.json (made when opened, connect.zippers_doc;
+                                             no outline: viewers and the workshop too; ADR-180)
+Arrangements → Zip set → Plan | 3D; Desk card → Zip set in 3D   the set in 3D: each member's furniture and own pieces
+                                             placed as in the plan (arrange.scene_matrix), double zippers along each open
+                                             side's own 3D run (green, refused red), free open sides amber; POST
+                                             /api/arrangements/zip3d (editors), GET /api/arrangements/<id>/zip3d and GET
+                                             /api/models/<id>/zip-sets (viewers, workshop); ZipSet3D.tsx via lazy3d.tsx,
+                                             DeskZip3D.tsx on the card, view3d.ts (ADR-181)
+apps/web/e2e/zip_3d.py                      the zippers in 3D in a real browser: Desk card, cover page, roles, the whole zip set
+                                             on the Desk card and Arrangements, screenshots (usage in its docstring)
 <cover> → Pieces → Cutting file; Desk card → Pieces   cut.dxf drawn on the server (layers CUT/PEN/texts, zoom, pinch,
                                              piece sizes and edges, measure, an older revision beside it with what changed);
                                              GET /api/models/<id>/cutview[.svg|/diff], cached in <data>/cutview-cache by

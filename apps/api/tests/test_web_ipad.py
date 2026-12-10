@@ -122,7 +122,7 @@ def test_pixel_ratio_capped_everywhere() -> None:
 
 
 def test_studio_views_handle_a_lost_context() -> None:
-    for name in ("Viewer.tsx", "Configure.tsx"):
+    for name in ("Viewer.tsx", "Configure.tsx", "ZipSet3D.tsx"):
         text = (SRC / name).read_text(encoding="utf-8")
         assert "watchContext(" in text and "<GlLost" in text and "pixelRatio()" in text, name
     gl = (SRC / "gl.tsx").read_text(encoding="utf-8")
@@ -167,7 +167,8 @@ def test_three_is_not_in_the_studios_first_load() -> None:
     graph = _static_graph(SRC / "main.tsx")
     three = sorted(s for s in graph if s == "three" or s.startswith("three/"))
     assert not three, f"the studio's first load pulls in {three}"
-    for name in ("Viewer.tsx", "Configure.tsx", "Unfold.tsx", "Measure.tsx", "dispose3d.ts"):
+    for name in ("Viewer.tsx", "Configure.tsx", "Unfold.tsx", "Measure.tsx", "dispose3d.ts",
+                 "ZipSet3D.tsx", "view3d.ts", "zippers3d.ts"):  # fmt: skip
         assert str((SRC / name).resolve()) not in graph, name
     # the 3D views still exist behind the lazy wrapper
     assert "three" in _static_graph(SRC / "Viewer.tsx")

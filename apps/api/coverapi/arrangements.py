@@ -23,6 +23,11 @@
                                              its family (`families`, `family`, `problem`)
 - GET  /api/arrangements/zip-candidates      the covers with open sides by zip-set family, for
                                              the page's family dropdown (9 Dec 2026)
+- POST /api/arrangements/zip3d               a zip set in 3D (ADR-181): per member its furniture
+                                             and cover files and the 4x4 that places them as the
+                                             plan does; the double zippers' runs (editors)
+- GET  /api/arrangements/{model_id}/zip3d    the same for a saved zip set (viewers, workshop)
+- GET  /api/models/{model_id}/zip-sets       the saved zip sets a cover is in (its Desk card)
 
 A zip set is one family (owner, 9 Dec 2026): every member shares the set's zip-set group, a
 cover without a group zips to none, and saving a set of mixed families is a 400.
@@ -214,6 +219,32 @@ def install(app: FastAPI, store: Any, jobs: Any) -> None:
             raise HTTPException(400, str(exc)) from None
         return {"member": moved.__dict__ if moved else None, **made}
 
+    @app.post("/api/arrangements/zip3d")
+    def zip_3d(body: ZipIn, request: Request) -> dict[str, Any]:
+        """A zip set as its 3D view shows it (ADR-181): each member's own furniture and cover
+        placed as in the plan, the double zippers along the joints (`arrange.zip_scene`)."""
+        require(request, "view")
+        for m in body.members:
+            member_ok(m.model_id)
+        members = [ar.Member(**m.model_dump()) for m in body.members]
+        try:
+            return ar.zip_scene(Path(store.models), members, params())
+        except CoverError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    @app.get("/api/models/{model_id}/zip-sets")
+    def zip_sets_of(model_id: str, request: Request) -> dict[str, Any]:
+        """The saved zip sets a cover is in, for its Desk card's "Zip set in 3D" (ADR-181;
+        anyone who may view, the workshop too: no prices, no outlines)."""
+        require(request, "view")
+        try:
+            d = store.model_dir(model_id)
+        except KeyError:
+            d = None
+        if d is None or not d.is_dir():
+            raise HTTPException(404, f"no model {model_id!r}")
+        return {"sets": ar.zip_sets_of(Path(store.models), model_id)}
+
     @app.post("/api/arrangements/footprints")
     def footprints(body: FootprintsIn, request: Request) -> dict[str, Any]:
         """The plans the cover can take, seen from above, before it is built (ADR-095)."""
@@ -263,6 +294,25 @@ def install(app: FastAPI, store: Any, jobs: Any) -> None:
             raise HTTPException(404, f"no arrangement {model_id!r}") from None
         return {**doc, "kind": ar.kind_of(doc), "stale": ar.stale(Path(store.models), doc),
                 "desk": desk_of(d), "built": (d / "finished.json").is_file()}  # fmt: skip
+
+    @app.get("/api/arrangements/{model_id}/zip3d")
+    def zip_3d_saved(model_id: str, request: Request) -> dict[str, Any]:
+        """A saved zip set in 3D, as kept in its arrangement.json (anyone who may view; the
+        workshop too, from a member's Desk card)."""
+        require(request, "view")
+        try:
+            doc = ar.read(store.model_dir(model_id))
+        except (KeyError, CoverError):
+            raise HTTPException(404, f"no arrangement {model_id!r}") from None
+        if ar.kind_of(doc) != "zip":
+            raise HTTPException(409, "one cover over everything: its 3D is on its cover page")
+        members = [ar.Member.of(m) for m in doc.get("members", [])]
+        for m in members:
+            member_ok(m.model_id)
+        try:
+            return ar.zip_scene(Path(store.models), members, params())
+        except CoverError as exc:
+            raise HTTPException(400, str(exc)) from None
 
     @app.post("/api/arrangements/{model_id}/send")
     def send(model_id: str, request: Request) -> dict[str, Any]:

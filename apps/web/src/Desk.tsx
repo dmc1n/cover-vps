@@ -27,6 +27,7 @@ import {
 } from "./DeskMeasured";
 import { ProductsPanel, type ProductList } from "./DeskProducts";
 import { DeskZipPanel } from "./OpenSides";
+import { DeskCover3D } from "./DeskZip3D";
 import { zipJobLive, zipJobStore } from "./openSidesState";
 import {
   PictureThumbs,
@@ -1542,8 +1543,7 @@ function CardView({
             )}
           </figure>
         )}
-        <figure className="d-3d">
-          <figcaption>Our cover</figcaption>
+        <DeskCover3D id={card.id} zip={!!card.zip}>
           {model ? (
             <Viewer
               id={card.id}
@@ -1559,7 +1559,7 @@ function CardView({
           ) : (
             <div className="d-noimg big">No picture</div>
           )}
-        </figure>
+        </DeskCover3D>
       </div>
 
       <div className="d-grid">

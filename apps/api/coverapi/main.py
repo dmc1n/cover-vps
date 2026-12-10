@@ -271,6 +271,10 @@ def create_app(
             from coverengine.finish.vents3d import ensure_vents
 
             ensure_vents(d)
+        elif name == "zippers.json":  # each open side's zipper in 3D (ADR-180)
+            from coverengine.connect import zippers_doc
+
+            zippers_doc(d)
         elif name == "checklist.pdf":  # the workshop's check list (ADR-111)
             from coverengine.export.checklist import ensure_checklist
 

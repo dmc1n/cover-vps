@@ -287,3 +287,94 @@ def test_a_zip_set_is_one_family(models: Path) -> None:
     b = ar.zip_attach(models, [a, b], 1, P)
     doc = ar.write_zip(models, "arr-porto", "Porto", [a, b], P)
     assert doc["family"] == "portofino" and doc["connectors"]
+
+
+# ---- the zip set in 3D (owner, 4 Dec 2026; Rick, 10 Dec 2026; ADR-181) ---------------------
+
+
+def _apply(matrix: list[float], pts: Any) -> Any:
+    m = np.asarray(matrix, dtype=np.float64).reshape(4, 4)
+    pts = np.asarray(pts, dtype=np.float64)
+    return pts @ m[:3, :3].T + m[:3, 3]
+
+
+@pytest.mark.parametrize("rot, mirror", [(0.0, False), (90.0, False), (90.0, True),
+                                         (233.5, True)])  # fmt: skip
+def test_scene_matrix_puts_the_glb_where_the_plan_does(models: Path, rot: float,
+                                                        mirror: bool) -> None:  # fmt: skip
+    """Every vertex of the member's own model.glb, through its 4x4, lands where `placed` puts
+    the furniture in the plan (seen in the view's frame: x, z, -y in metres); and the model's
+    open side (its hem line, from finished.json) lands on the plan's placed open side."""
+    a = ar.Member("box-z")
+    b = ar.Member("box-z", 1800.0, -350.0, rot, mirror)
+    scene = ar.zip_scene(models, [a, b], P)
+    one = scene["members"][1]
+    assert one["files"] == ["model.glb"]
+    glb = trimesh.load(models / "box-z" / "model.glb", force="mesh")
+    got = _apply(one["matrix"], glb.vertices)
+    want = ar.placed(ar.furniture(models, "box-z"), b).vertices
+    want_view = np.column_stack([want[:, 0], want[:, 2], -want[:, 1]]) / 1000.0
+    assert got == pytest.approx(want_view, abs=1e-6)
+    side = _side(models, [a, b], 1, "skirt-left")
+    o = next(x for x in ar.openings_of(models, "box-z") if x["piece"] == "skirt-left")
+    p0, p1 = (np.array([x / 1000.0, 0.0, -y / 1000.0]) for x, y in o["plan_mm"])
+    q = _apply(one["matrix"], [p0, p1]) * 1000.0
+    ends = (side.b, side.a) if mirror else (side.a, side.b)  # mirrored, the line runs back
+    for got_p, want_p in zip(q, ends, strict=True):
+        assert [got_p[0], -got_p[2]] == pytest.approx(list(want_p), abs=1e-3)
+        assert got_p[1] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_without_3d_runs_the_zipper_stands_on_the_hem_line_from_the_profile(models: Path) -> None:
+    """A connection's double zipper runs from the hem's end up the wall, over the top and down
+    to the hem's start, on the joint the plan shows; each member's other side is free."""
+    a = ar.Member("box-z")
+    b = ar.zip_snap(models, [a, ar.Member("box-z", W + 200, 0, 0.0)], 1, P)
+    scene = ar.zip_scene(models, [a, b], P)
+    [z] = scene["zippers"]
+    [c] = ar.zip_connections(models, [a, b], P)["connections"]
+    pts = np.asarray(z["run_mm"])
+    assert pts[0][:2] == pytest.approx([c["b"]["x_mm"], c["b"]["y_mm"]], abs=0.2)
+    assert pts[-1][:2] == pytest.approx([c["a"]["x_mm"], c["a"]["y_mm"]], abs=0.2)
+    assert pts[:, 2].max() == pytest.approx(H, abs=0.2)
+    assert pts[0][2] == pytest.approx(0.0) and pts[-1][2] == pytest.approx(0.0)
+    assert len(scene["open_sides"]) == 2
+
+
+def test_the_double_zipper_follows_the_open_sides_3d_run(models: Path) -> None:
+    """With finished.json's 3D run (ADR-180) the double zipper is that run, placed with the
+    member's own map: every point where the plan puts that point of the model."""
+    f = models / "box-z" / "finished.json"
+    doc = json.loads(f.read_text())
+    x0, x1 = OFF[0] - W / 2 - C, OFF[0] + W / 2 + C
+    y0, y1 = OFF[1] - D / 2 - C, OFF[1] + D / 2 + C
+    runs = {"skirt-left": [[x0, y0, 0.0], [x0, y0, H], [x0, OFF[1], H + 50.0], [x0, y1, H],
+                           [x0, y1, 0.0]],
+            "skirt-right": [[x1, y1, 0.0], [x1, y1, H], [x1, OFF[1], H + 50.0], [x1, y0, H],
+                            [x1, y0, 0.0]]}  # fmt: skip
+    for o in doc["openings"]:
+        o["run_3d_mm"] = runs[o["piece"]]
+    f.write_text(json.dumps(doc))
+    a = ar.Member("box-z")
+    b = ar.zip_snap(models, [a, ar.Member("box-z", W + 200, 0, 0.0)], 1, P)
+    scene = ar.zip_scene(models, [a, b], P)
+    [z] = scene["zippers"]
+    k, piece = z["a"], next(c["a"]["piece"] for c in
+                            ar.zip_connections(models, [a, b], P)["connections"])  # fmt: skip
+    m = [a, b][k]
+    centre, zmin = ar._ground(models, "box-z")
+    plan = ar.plan_matrix(ar.furniture(models, "box-z"), m, centre, zmin)
+    want = np.asarray(runs[piece]) @ plan[:3, :3].T + plan[:3, 3]
+    assert np.asarray(z["run_mm"]) == pytest.approx(want, abs=0.1)
+    assert max(p[2] for p in z["run_mm"]) == pytest.approx(H + 50.0)  # the run's own top
+
+
+def test_a_cover_lists_the_saved_zip_sets_it_is_in(models: Path) -> None:
+    a = ar.Member("box-z")
+    b = ar.zip_snap(models, [a, ar.Member("box-z", W + 200, 0, 0.0)], 1, P)
+    ar.write_zip(models, "arr-pair", "Pair", [a, b], P)
+    [s] = ar.zip_sets_of(models, "box-z")
+    assert s["id"] == "arr-pair" and s["name"] == "Pair" and s["family"] == "box"
+    assert [m["model_id"] for m in s["members"]] == ["box-z", "box-z"]
+    assert s["connections"] == 1
+    assert ar.zip_sets_of(models, "slope-z") == []

@@ -96,7 +96,9 @@ the workshop (revision to cut, files) and the open questions about this cover (A
 
 - **3D:** the furniture, the cover surface (water spots red) and the pieces. Drag to turn,
   scroll to zoom, right-drag to move. The toolbar: **Show ▾** (the layers; air vents, vent
-  sizes, overall dimensions), the quick toggles **Vents** and **Dimensions**, the switch
+  sizes, zippers, overall dimensions), the quick toggles **Vents**, **Zippers** (a cover with
+  open sides: each zipper as an amber tape with its sliders, on by default, ADR-180) and
+  **Dimensions**, the switch
   **Design · Rain · Drape · Unfold** (with **Water** beside it on the drape), **Measure**
   ([measuring.md](measuring.md)), **Simulate ▾** (rain again, about a minute; drape again,
   about 40 minutes) and **Check list (PDF)**. The drape and the water: below.

@@ -20,6 +20,7 @@ TIMING = {
     "engine/tests/test_cutview.py::test_a_big_cover_draws_quickly",  # not under load, ADR-164
 }
 SLOW = {
+    "engine/tests/test_zipper_3d.py",  # one box cut, flattened and exported (ADR-180)
     "engine/tests/test_drape.py::test_style3d_drapes_the_tablecloth_with_canvas_like_stretch",
     "engine/tests/test_hull.py::test_500k_triangle_soup_under_a_minute",
     "engine/tests/test_hull.py::test_balloon_makes_a_table_drain",

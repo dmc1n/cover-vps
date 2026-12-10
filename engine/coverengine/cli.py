@@ -223,6 +223,10 @@ def _cmd_export(args: argparse.Namespace) -> int:
     doc = _json.loads(pattern.read_text(encoding="utf-8"))
     pieces, warnings = finish(doc, params, vent_walls(args.model, params))
     finished = finished_set(doc, pieces, warnings, params)
+    if finished.get("openings"):  # each open side's zipper in 3D, for the viewer (ADR-180)
+        from coverengine.connect import add_runs_3d
+
+        add_runs_3d(args.model, finished["openings"], params)
     out = args.out or args.model
     out.mkdir(parents=True, exist_ok=True)
     finished["sheet"] = write_export(out, pieces, finished, params)
@@ -239,6 +243,9 @@ def _cmd_export(args: argparse.Namespace) -> int:
 
     # the vents in 3D are made when the viewer asks for them (ADR-080): a stale file goes
     (out / VENTS_JSON).unlink(missing_ok=True)
+    from coverengine.connect import ZIPPERS_JSON
+
+    (out / ZIPPERS_JSON).unlink(missing_ok=True)  # the same for the zippers (ADR-180)
     print(f"export -> {out / 'cut.dxf'}, cut.svg, cutting-list.pdf, cover.png, {FINISHED_JSON}")
     for pc in finished["pieces"]:
         w, h = pc["size_mm"]

@@ -33,7 +33,10 @@ or marked produced is listed for the workshop, with its files and how it fitted,
 - **The card** (`#/work/desk/<cover>`) has four tabs, each with its own address:
   - **Check**: the latest rejection and what happened since; the drawing (click to enlarge)
     beside our cover in 3D (the **Vents** toggle shows the air vents, Show ▾ → **Logo** each
-    vent's logo on its hood, from the cutting file: check it before you approve, ADR-146);
+    vent's logo on its hood, from the cutting file: check it before you approve, ADR-146;
+    a cover with open sides shows each zipper as an amber tape up the removable wall, over the
+    top and down, a slider at each end: **Zippers** in the toolbar or Show ▾ → **Zippers**, on
+    by default, ADR-180);
     the products; what the
     program read from the drawing, with a green or red dot per line (vents, open bottom,
     pieces, DXF); what both AIs say;
@@ -343,4 +346,22 @@ the zipper and the shape of the sides still decide.
    een groep weg. Elke wijziging is meteen opgeslagen.
 3. De hoes wordt niet opnieuw gemaakt en een goedkeuring blijft staan: alleen de groepen
    veranderen.
+
+### De ritsen in 3D (ADR-180)
+
+Een hoes met open zijden laat in zijn 3D (op de kaart naast de tekening, en op de 3D-tab van
+de hoes) elke rits zien: een oranje band langs de afneembare wand, van de zoom omhoog, over de
+bovenkant en weer omlaag, met een schuiver aan beide uiteinden. Het is dezelfde rits die het
+snijbestand en de kostprijs tellen (de randen van de wand naar zijn buren). **Zippers** in de
+balk boven het 3D-beeld (of Show ▾ → **Zippers**) zet ze uit en aan; standaard staan ze aan.
+Kijkers en de werkplaats zien ze ook: het is geen snijbestand.
+
+### De hele ritsset in 3D (ADR-181)
+
+Zit de hoes in een opgeslagen ritsset (Arrangements → Zip set), dan staat boven het 3D-beeld
+naast **Cover** een knop **Zip set in 3D** (bij meer sets: één knop per set, met zijn naam).
+Die toont alle hoezen van de set samen, geplaatst zoals in het plan, met de dubbele ritsen
+ertussen in groen (rood als ze niet passen) en de vrije open zijden met hun eigen rits in
+oranje. **Cover** zet het beeld terug op deze ene hoes. De link onder het beeld opent de set
+op de pagina Arrangements (Plan | 3D). Kijkers en de werkplaats zien het ook.
 
