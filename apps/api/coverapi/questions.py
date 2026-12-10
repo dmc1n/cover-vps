@@ -591,6 +591,10 @@ def question_mails(
     sent = {"questions": 0, "answers": 0}
     state = dict(auth.setting(MAIL_KEY, {}) or {})
     now = _now()
+    # the mails go out after the transaction: `send` puts them in the outbox through its own
+    # connection, which waited for this one's write lock and gave "database is locked" every
+    # hour, so no digest went out at all (found 10 Dec 2026)
+    outbox: list[tuple[str, str, str]] = []
     with opened(auth.path) as db:
         hours = float(params["questions.digest_hours"])
         if hours > 0 and now - float(state.get("questions", 0)) >= hours * HOUR_S:
@@ -644,7 +648,7 @@ def question_mails(
                     lines += [f"- {q['title']}: {q['processed_note']}" for q in mine_done]
                     lines.append("")
                 lines += [f"Alle vragen: {base_url}/#/work/questions", ""]
-                send(
+                outbox.append((
                     u.email,
                     f"Cover Studio: {len(mine_new)} nieuwe vragen"
                     if mine_new
@@ -652,7 +656,7 @@ def question_mails(
                     if mine_arrs
                     else "Cover Studio: je antwoorden zijn verwerkt",
                     "\n".join(lines),
-                )
+                ))  # fmt: skip
                 sent["questions"] += 1
             if new:
                 db.execute(
@@ -689,10 +693,14 @@ def question_mails(
                         + f"\n  {base_url}/#/work/questions/{r['question_id']}"
                     )
                 for u in _people(auth, _names(str(params["questions.owners"]))):
-                    send(u.email, f"Cover Studio: {len(rows)} new answers", "\n".join(lines))
+                    outbox.append(
+                        (u.email, f"Cover Studio: {len(rows)} new answers", "\n".join(lines))
+                    )
                     sent["answers"] += 1
                 db.execute("UPDATE question_answers SET notified=? WHERE notified IS NULL", (now,))
                 state["answers"] = now
+    for to, subject, text in outbox:
+        send(to, subject, text)
     auth.set_setting(MAIL_KEY, state)
     return sent
 
