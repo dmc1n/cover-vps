@@ -31,6 +31,8 @@ from typing import Any
 import numpy as np
 import trimesh
 
+from coverengine.errors import CoverError
+
 # proportions of the parts that are not in the published sizes (display and fit only)
 EGG_WIDEST = 0.47  # param-ok: display: the egg's widest point as a share of its height
 EGG_FOOT = 0.56  # param-ok: display: the egg's foot diameter as a share of its widest
@@ -366,8 +368,10 @@ def _build(product: str, v: dict[str, Any]) -> trimesh.Trimesh:
                             f["table_length_cm"], f["table_width_cm"],
                             f["table_height_cm"])  # fmt: skip
     if product == "bbq_gas":
-        return gas(f["width_cm"], f["depth_cm"], f["closed_height_cm"],
-                   min(f["shelf_height_cm"], f["closed_height_cm"]), f["hood_width_cm"])  # fmt: skip
+        if f["shelf_height_cm"] >= f["closed_height_cm"]:  # no room for the lid (a 500 before)
+            raise CoverError("the side shelves must be lower than the top of the closed lid")
+        return gas(f["width_cm"], f["depth_cm"], f["closed_height_cm"], f["shelf_height_cm"],
+                   f["hood_width_cm"])  # fmt: skip
     if product == "bbq_pellet":
         return pellet(f["width_cm"], f["depth_cm"], f["closed_height_cm"], f["lid_length_cm"])
     if product == "bbq_fire_table":

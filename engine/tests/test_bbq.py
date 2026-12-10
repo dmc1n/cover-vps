@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 import shapely
 from coverengine import bbq, drawn, match, quote
+from coverengine.errors import CoverError
 from coverengine.params import Registry
 
 P = Registry.load(None).resolve()
@@ -137,3 +138,20 @@ def test_every_barbecue_word_is_in_four_languages() -> None:
         assert set(ui["field"][f]) >= {"nl", "en", "de", "fr"}, f
     for w in ("group_furniture", "group_bbq", "bbq_cold"):
         assert set(ui["words"][w]) >= {"nl", "en", "de", "fr"}, w
+
+
+@pytest.mark.parametrize("shelf", [100, 110, 120])
+def test_a_gas_grill_shelf_at_or_above_the_lid_is_refused_in_words(shelf: float) -> None:
+    """Review 10 Dec 2026: the shelf at the closed height left a lid of no height and trimesh
+    raised a ValueError (the shop's 500); a CoverError is the shop's 400 with a reason."""
+    g = {"width_cm": 156, "depth_cm": 69, "closed_height_cm": 100, "shelf_height_cm": shelf,
+         "hood_width_cm": 88}  # fmt: skip
+    with pytest.raises(CoverError, match="lower than the top of the closed lid"):
+        quote.proposal("bbq_gas", g, P)
+
+
+@pytest.mark.parametrize("shelf", [99, 99.9])
+def test_a_gas_grill_shelf_just_below_the_lid_still_gets_a_cover(shelf: float) -> None:
+    g = {"width_cm": 156, "depth_cm": 69, "closed_height_cm": 100, "shelf_height_cm": shelf,
+         "hood_width_cm": 88}  # fmt: skip
+    assert quote.proposal("bbq_gas", g, P)["price"]["sale_eur"] > 0
