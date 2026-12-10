@@ -265,7 +265,8 @@ COVER_DATA_DIR=~/cover-data uv run python scripts/learned_check.py [--recalc --m
 uv run python scripts/film/hero_data.py MODEL_DIR OUT   the home film's data: cover.npz, seams.png, pieces.json (ADR-108)
 blender -b -P scripts/film/render_hero.py -- --data OUT --assets DIR --out FRAMES   the home film's frames (and hero_fall.py, hero_assets.py)
 uv run python scripts/film/hero_encode.py FRAMES DIR --name hero-kotaN   AV1 + H.264 under 4 MB, poster, strip (ADR-108)
-scripts/film/blender.sh -P SCRIPT -- ARGS   Blender in the Playwright image: nice 19, a memory cap, a named container (ADR-121)
+scripts/film/blender.sh -P SCRIPT -- ARGS   Blender in the Playwright image: nice 19, a memory cap, a named container (ADR-121);
+                                             system or dev's rootless Docker through scripts/docker-env.sh (ADR-182)
 uv run python scripts/film/reel_data.py DATA MODEL_DIR   the roll nest, vents and size for the story (reel.json, ADR-121)
 scripts/film/blender.sh -P scripts/film/render_reel.py -- --shot st1..st6|cut|sew|vent|fit|runoff|range|ibiza --data DATA --assets DIR --out DIR
                                              the scroll story's chapters and the website's clips (ADR-121)
@@ -280,7 +281,7 @@ uv run python scripts/film/veo.py photo URL --name N | frame NAME | submit SHOT 
                                              (ADR-127, scripts/film/veo_shots.json, docs/plans/veo-shots.md; key GEMINI_API_KEY)
 uv run python scripts/film/story_frames.py OUT --name storyN --chapters DIR | --base SET --replace DIR   the story's WEBP sets (ADR-121)
 uv run python scripts/film/og_image.py apps/web/public/brand/og-shop.png   the shop's share picture from the film's still (ADR-136)
-make e2e        the web app flow in a real browser (Playwright in Docker)
+make e2e        the web app flow in a real browser (Playwright in Docker; rootless: the app as 10.0.2.2, ADR-182)
 apps/web/e2e/memory3d.py URL                20 covers' 3D views in a row: every WebGL renderer let go, the heap flat (ADR-129)
 apps/web/e2e/desk_pictures.py               the Desk's marked pictures in a real browser (ADR-096; usage in its docstring)
 apps/web/e2e/desk_actions.py                every Desk action in a real browser: busy, message, counts, list, next card, refusals,
@@ -423,8 +424,15 @@ COVER_DATA_DIR=~/cover-data uv run python scripts/regression_check.py --sample [
                                              staging (default out/regression), compared within `regression.*`; report.json/.txt,
                                              exit 1 on a change or failure; --accept MODEL --by NAME --why TEXT: a person only
 scripts/rollback.sh [v1.2.3 | --list]       back to the release before (or a chosen one) in seconds
-sudo systemctl restart cover-web            the app as a service (runs ~/releases/current); Caddy serves https://covers.suns.nu
+sudo systemctl restart cover-web            the app as a service (runs ~/releases/current; after the move as user `cover` from
+                                             /srv/cover/releases/current, ADR-182); Caddy serves https://covers.suns.nu
                                              and https://covers.s2dio.living, the same studio (ADR-157, `security.STUDIO_HOSTS`)
+scripts/move-to-cover-user.sh [--check | --undo | --trial-unit]   the move to the service user `cover` (ADR-182,
+                                             docs/plans/service-user-cover.md): prints Rick's sudo steps and the undo, never runs
+                                             them; --check: read-only readiness as dev (folders, the release, the secrets' NAMES,
+                                             rootless Docker). After it: data /srv/cover/data (~/cover-data links there, also the
+                                             repo's models/), secrets /etc/cover/cover.env (sudoedit, then restart; COVER_ENV_FILE),
+                                             releases built with a Python in /srv/cover/python (release.sh --build|--check-build)
 make backup     the data directory to ~/backups (5 kept, room checked first; R2 when COVER_BACKUP_REMOTE is set, a failed copy
                 is FAILED in last_backup.txt, ADR-129); scripts/housekeeping.sh [--dry-run] daily (safety copies > 14 days,
                 releases beyond 8, scratch and merged agent worktrees unchanged for 7 days: scripts/tmp_clean.py, ADR-153)
@@ -514,7 +522,8 @@ carries an idempotency key; a cached step is skipped only while every file it wr
   into docs/DECISIONS.md instead of building it early.
 - Licences: this is an internal tool, so any OSI licence is acceptable, GPL included. Keep
   docs/LICENSES.md current so a later decision to sell the software stays possible.
-- Secrets live only in environment variables or `deploy/.env` (git-ignored). Never in code,
+- Secrets live only in environment variables, `deploy/.env` (git-ignored) or, for the service as user
+  `cover`, `/etc/cover/cover.env` (`coverengine.params.registry.env_file()`, ADR-182). Never in code,
   logs or reports.
 - Write the operator handbook in docs/handbook/ as features land; the owner is the first user.
 - Keep this file current in the same commit as the change it describes.

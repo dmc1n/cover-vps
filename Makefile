@@ -63,6 +63,14 @@ web-build:
 e2e:
 	scripts/e2e.sh
 
+# rootless Docker for dev (ADR-182): its socket when DOCKER_HOST is unset and it runs
+ROOTLESS_DOCKER_SOCK := /run/user/$(shell id -u)/docker.sock
+ifeq ($(origin DOCKER_HOST),undefined)
+ifneq ($(wildcard $(ROOTLESS_DOCKER_SOCK)),)
+export DOCKER_HOST := unix://$(ROOTLESS_DOCKER_SOCK)
+endif
+endif
+
 deploy:
 	docker compose -f deploy/docker-compose.yml up -d --build app
 

@@ -1,31 +1,63 @@
 # Cover Studio web app (ADR-048): one process on 127.0.0.1:8080, behind Caddy (deploy/Caddyfile).
-# It runs the live release, ~/releases/current (ADR-053: scripts/release.sh and rollback.sh).
-# Install: sudo cp deploy/cover-web.service /etc/systemd/system/ && sudo systemctl enable --now cover-web
+# It runs the live release, /srv/cover/releases/current (ADR-053: scripts/release.sh and
+# rollback.sh), as the service user `cover` (ADR-182): no shell, no sudo, no docker, no view of
+# /home (the repository, ~/.claude, SSH keys), its own code read-only; it writes only the data.
+#
+#   /srv/cover/releases   dev:cover 2750  the code: `cover` reads and runs it, cannot change it
+#   /srv/cover/python     dev:cover 2750  the releases' Python (uv, UV_PYTHON_INSTALL_DIR)
+#   /srv/cover/data       cover:cover 2770 the data; `dev` (group cover) and its crons write it too
+#   /etc/cover/cover.env  root:cover 640  the secrets (was deploy/.env): sudoedit, then restart
+#
+# Install, and the move from the old unit (User=dev, /home/dev/...): scripts/move-to-cover-user.sh
+# prints the steps for a person and checks them (--check). Undo: the same script, "Undo".
 [Unit]
 Description=Cover Studio (S2DIO x SUNS) web app
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=dev
-Group=dev
-WorkingDirectory=/home/dev/releases/current
-Environment=COVER_DATA_DIR=/home/dev/cover-data
+User=cover
+Group=cover
+WorkingDirectory=/srv/cover/releases/current
+Environment=COVER_DATA_DIR=/srv/cover/data
 Environment=COVER_LOGIN=on
 Environment=COVER_HOST=127.0.0.1
 Environment=COVER_PORT=8080
-ExecStart=/home/dev/releases/current/.venv/bin/cover-web
+# the secrets: loaded into the environment, and the same file is what the app's own reader and
+# the config check (ADR-172) look at (COVER_ENV_FILE), so "unreadable" lines are still reported
+EnvironmentFile=/etc/cover/cover.env
+Environment=COVER_ENV_FILE=/etc/cover/cover.env
+# no home: caches (matplotlib, fontconfig) go to /var/cache/cover, made by systemd for `cover`
+CacheDirectory=cover
+CacheDirectoryMode=0750
+Environment=HOME=/var/cache/cover
+Environment=XDG_CACHE_HOME=/var/cache/cover
+Environment=MPLCONFIGDIR=/var/cache/cover/matplotlib
+ExecStart=/srv/cover/releases/current/.venv/bin/cover-web
 Restart=always
 RestartSec=5
-# hardening: no privileges, own /tmp, the system read only
+# group-writable files, so the crons and scripts as `dev` (group cover) can update what the app
+# wrote; the data folder is 2770, so nobody else gets in
+UMask=0007
+# hardening: no privileges, own /tmp, the whole system read only but the data, no /home
 NoNewPrivileges=true
 PrivateTmp=true
-ProtectSystem=full
+ProtectSystem=strict
+ReadWritePaths=/srv/cover/data
+ProtectHome=yes
+PrivateDevices=true
 ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
 ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
 RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
 LockPersonality=true
-UMask=0077
+CapabilityBoundingSet=
+AmbientCapabilities=
 
 [Install]
 WantedBy=multi-user.target

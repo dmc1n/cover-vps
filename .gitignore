@@ -17,5 +17,5 @@ deploy/.env
 # manufacturer sample models are confidential and the repository is public
 testdata/models/*
 !testdata/models/README.md
-/models/
+/models
 .claude/

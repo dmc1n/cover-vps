@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -120,14 +121,27 @@ DRAWN = {
 DRAWINGS = Path(__file__).resolve().parents[2] / "out" / "drawings" / "covers-and-all"
 
 
+def _drawings_json() -> list[Path]:
+    """The drawings' index: a copy in the data folder first (<data>/drawings/drawings.json: the
+    service as `cover` cannot see the repository's out/, ADR-182), else the repository's."""
+    data = os.environ.get("COVER_DATA_DIR")
+    first = [Path(data) / "drawings" / "drawings.json"] if data else []
+    return [*first, DRAWINGS / "drawings.json"]
+
+
 def _from_drawing(model_dir: Path, height: float | None) -> str | None:
     """A model built from one of the owner's drawings: the furniture type read from it."""
     ref = model_dir / "reference.png"
     if not (model_dir.name.startswith("drawing-") and ref.is_file()):
         return None
-    try:
-        rows = json.loads((DRAWINGS / "drawings.json").read_text())
-    except OSError:
+    rows = None
+    for path in _drawings_json():
+        try:
+            rows = json.loads(path.read_text())
+            break
+        except OSError:  # missing, or behind ProtectHome for the service as `cover`
+            continue
+    if rows is None:
         return None
     stem = model_dir.name.removeprefix("drawing-")
     for r in rows:

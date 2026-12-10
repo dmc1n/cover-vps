@@ -23,7 +23,7 @@ from typing import Any
 from coverengine.catalogue import grade
 from coverengine.errors import CoverError
 from coverengine.params import EffectiveParams
-from coverengine.params.registry import read_cover_definition, repo_root
+from coverengine.params.registry import env_file, read_cover_definition, repo_root
 
 AI_REVIEW_JSON = "ai_review.json"
 MM_PER_CM = 10.0  # param-ok: unit conversion
@@ -90,13 +90,13 @@ def _key(provider: str) -> str:
     if name is None:
         raise CoverError(f"unknown ai.provider {provider!r}")
     key = os.environ.get(name)
-    env = repo_root() / "deploy" / ".env"
-    if not key and env.is_file():
+    env = env_file()
+    if not key and os.access(env, os.R_OK) and env.is_file():
         for line in env.read_text(encoding="utf-8").splitlines():
             if line.startswith(f"{name}="):
                 key = line.split("=", 1)[1].strip().strip("'\"")
     if not key:
-        raise CoverError(f"no API key: set {name} in deploy/.env")
+        raise CoverError(f"no API key: set {name} in {env}")
     return key
 
 

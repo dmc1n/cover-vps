@@ -1,0 +1,31 @@
+# The unit before ADR-182 (as user dev, from /home/dev): kept only for the undo of the move to the
+# service user `cover` (scripts/move-to-cover-user.sh, "Undo"). The live unit is cover-web.service.
+# Install (undo only): sudo install -m 644 deploy/cover-web-dev.service /etc/systemd/system/cover-web.service
+[Unit]
+Description=Cover Studio (S2DIO x SUNS) web app
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=dev
+Group=dev
+WorkingDirectory=/home/dev/releases/current
+Environment=COVER_DATA_DIR=/home/dev/cover-data
+Environment=COVER_LOGIN=on
+Environment=COVER_HOST=127.0.0.1
+Environment=COVER_PORT=8080
+ExecStart=/home/dev/releases/current/.venv/bin/cover-web
+Restart=always
+RestartSec=5
+# hardening: no privileges, own /tmp, the system read only
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -29,8 +29,12 @@ ARCHIVE="$DEST/cover-data-$STAMP.tar.gz"
 PARTIAL="$ARCHIVE.partial"
 SNAP=$(mktemp -d "$DEST/.snapshot.XXXXXX")
 trap 'rm -rf "$SNAP" "$PARTIAL"' EXIT
+stamp() {  # last_backup.txt: the app reads it, also as user `cover` (group, ADR-182; umask is 077 here)
+  echo "$1" > "$DATA/last_backup.txt"
+  chmod 0660 "$DATA/last_backup.txt" 2>/dev/null || true
+}
 fail() {
-  echo "$(date '+%Y-%m-%d %H:%M') FAILED: $1" > "$DATA/last_backup.txt"
+  stamp "$(date '+%Y-%m-%d %H:%M') FAILED: $1"
   echo "backup FAILED: $1" >&2
   exit 1
 }
@@ -71,5 +75,5 @@ if [ -n "${COVER_BACKUP_REMOTE:-}" ]; then
   rclone copy "$ARCHIVE" "$COVER_BACKUP_REMOTE" >/dev/null 2>&1 || fail "off-server copy: rclone copy failed; the local archive $(basename "$ARCHIVE") is kept"
   off_server="off-server copy: succeeded"
 fi
-echo "$(date '+%Y-%m-%d %H:%M') $(basename "$ARCHIVE") $(du -h "$ARCHIVE" | cut -f1); $off_server" > "$DATA/last_backup.txt"
+stamp "$(date '+%Y-%m-%d %H:%M') $(basename "$ARCHIVE") $(du -h "$ARCHIVE" | cut -f1); $off_server"
 echo "backup -> $ARCHIVE ($(du -h "$ARCHIVE" | cut -f1))"

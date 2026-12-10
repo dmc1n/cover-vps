@@ -41,6 +41,9 @@ npm install -g @anthropic-ai/claude-code
 if ! command -v docker >/dev/null 2>&1; then
   curl -fsSL https://get.docker.com | sh
 fi
+# rootless Docker for the dev user (ADR-182): the docker group is root without a password, so dev
+# is not in it; dev runs its own daemon (film, e2e and icon containers)
+apt-get install -y docker-ce-rootless-extras uidmap slirp4netns
 
 # ---- Swap -------------------------------------------------------------------------------------------
 if ! swapon --show | grep -q '/swapfile'; then
@@ -51,17 +54,36 @@ if ! swapon --show | grep -q '/swapfile'; then
   echo '/swapfile none swap sw 0 0' >> /etc/fstab
 fi
 
-# ---- Non-root dev user with docker access and root's SSH keys ------------------------------------
+# ---- Non-root dev user with root's SSH keys ------------------------------------------------------
+# sudo with a password (set one: passwd dev); only restarting the app goes without (release.sh).
+# Not in the docker group (rootless Docker, below). ADR-182 (owner, 10 Dec 2026).
 if ! id "$DEV_USER" >/dev/null 2>&1; then
   adduser --disabled-password --gecos "" "$DEV_USER"
-  usermod -aG sudo,docker "$DEV_USER"
-  echo "$DEV_USER ALL=(ALL) NOPASSWD:ALL" > "/etc/sudoers.d/$DEV_USER"
+  usermod -aG sudo "$DEV_USER"
+  echo "$DEV_USER ALL=(root) NOPASSWD: /usr/bin/systemctl restart cover-web" > "/etc/sudoers.d/$DEV_USER"
   chmod 440 "/etc/sudoers.d/$DEV_USER"
   install -d -m 700 -o "$DEV_USER" -g "$DEV_USER" "/home/$DEV_USER/.ssh"
   if [[ -f /root/.ssh/authorized_keys ]]; then
     install -m 600 -o "$DEV_USER" -g "$DEV_USER" /root/.ssh/authorized_keys "/home/$DEV_USER/.ssh/authorized_keys"
   fi
 fi
+
+# ---- The service user `cover` and its folders (ADR-182, deploy/cover-web.service) ---------------------
+# cover: no shell, no home, no sudo, no docker; it runs only cover-web and owns the data. dev is in
+# the group cover, so its scripts and crons write the data too (setgid folders, UMask 0007).
+getent group cover >/dev/null || groupadd --system cover
+id cover >/dev/null 2>&1 ||
+  useradd --system --gid cover --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin cover
+usermod -aG cover "$DEV_USER"
+install -d -o root -g root -m 755 /srv/cover
+install -d -o cover -g cover -m 2770 /srv/cover/data
+install -d -o "$DEV_USER" -g cover -m 2750 /srv/cover/releases /srv/cover/python
+install -d -o root -g cover -m 750 /etc/cover
+[ -e /etc/cover/cover.env ] || install -o root -g cover -m 640 /dev/null /etc/cover/cover.env
+[ -e "/home/$DEV_USER/cover-data" ] || ln -s /srv/cover/data "/home/$DEV_USER/cover-data"
+[ -e "/home/$DEV_USER/releases" ] || ln -s /srv/cover/releases "/home/$DEV_USER/releases"
+chown -h "$DEV_USER:$DEV_USER" "/home/$DEV_USER/cover-data" "/home/$DEV_USER/releases"
+loginctl enable-linger "$DEV_USER"   # dev's rootless Docker keeps running without a login
 
 # ---- Firewall: SSH only. The web app is reached through a Cloudflare Tunnel, never an open port. ---
 ufw allow OpenSSH
@@ -82,7 +104,10 @@ cat <<EOF
 
 Done. Next steps:
 
+  passwd ${DEV_USER}                                 # as root: dev's sudo asks for it
   ssh ${DEV_USER}@<server-ip>
+  dockerd-rootless-setuptool.sh install              # as dev: rootless Docker (ADR-182)
+  docker context use rootless
   git clone <your-repo-url> cover-pattern-engine     # or: scp the scaffold zip and unzip it
   cd cover-pattern-engine
   tmux new -s cover                                  # keeps the session alive if SSH drops
@@ -91,7 +116,11 @@ Done. Next steps:
 
 Then paste the prompt from docs/KICKOFF_PROMPT.md.
 
+The app (once a release is built: scripts/release.sh, releases in /srv/cover/releases): the secrets in
+/etc/cover/cover.env (sudoedit), then
+  sudo install -m 644 deploy/cover-web.service /etc/systemd/system/ && sudo systemctl enable --now cover-web
+
 Cloudflare: create the Tunnel and the Access application in the Zero Trust dashboard when M6
-starts; the tunnel token goes into deploy/.env (git-ignored). Use a GitHub token limited to this
+starts; the tunnel token goes into /etc/cover/cover.env (or deploy/.env for dev's own tools). Use a GitHub token limited to this
 repository and an R2 API token limited to the backup bucket.
 EOF

@@ -37,7 +37,9 @@ echo "{\\"status\\":\\"ok\\",\\"engine\\":\\"1\\",\\"release\\":\\"$live\\"}"
 def rig(tmp_path: Path) -> dict[str, object]:
     rel = tmp_path / "releases"
     for v in ("v1.0.0", "v1.1.0"):
-        (rel / v / ".venv").mkdir(parents=True)
+        (rel / v / ".venv" / "bin").mkdir(parents=True)
+        # a Python outside /home, as a release in /srv/cover/releases has (ADR-182)
+        (rel / v / ".venv" / "bin" / "python").symlink_to("/usr/bin/env")
     (rel / "current").symlink_to(rel / "v1.0.0")
     (rel / "history.log").write_text("2026-10-01 10:00:00 v1.0.0 live (before: )\n")
     bin_ = tmp_path / "bin"
@@ -140,3 +142,55 @@ def test_a_release_installs_production_dependencies_only_and_no_npm_install_scri
         if meta.get("hasInstallScript")
     }
     assert scripted <= {"esbuild", "fsevents"}, scripted
+
+
+def test_a_release_naming_home_is_refused_outside_the_home_folder(
+    rig: dict[str, object], tmp_path: Path
+) -> None:
+    """ADR-182: the service as `cover` has no /home (ProtectHome). A release outside the home
+    folder whose Python lies under /home is not switched to; nothing changes."""
+    venv = rig["rel"] / "v1.1.0" / ".venv"  # type: ignore[operator]
+    (venv / "bin" / "python").unlink()
+    (venv / "bin" / "python").symlink_to("/home/dev/.local/share/uv/python/bin/python3.12")
+    (venv / "bin" / "cover-web").write_text("#!/home/dev/releases/v1.1.0/.venv/bin/python\n")
+    home = tmp_path / "home"
+    home.mkdir()
+    r = _run(rig, "v1.1.0", HOME=str(home))
+    assert r.returncode == 1 and "would not run as user cover" in r.stderr
+    assert _live(rig) == "v1.0.0"
+    log = rig["log"]
+    assert not log.exists() or "sudo" not in log.read_text()  # type: ignore[attr-defined]
+    check = subprocess.run(
+        ["bash", str(SCRIPTS / "release.sh"), "--check-build", "v1.1.0"],
+        env={**rig["env"], "HOME": str(home)}, capture_output=True, text=True, check=False,  # type: ignore[dict-item]
+    )  # fmt: skip
+    assert check.returncode == 1 and "cover-web starts #!/home/" in check.stderr
+    # inside the home folder the service runs as dev, as before: no such check
+    assert _run(rig, "v1.1.0", HOME=str(tmp_path)).returncode == 0
+
+
+def test_releases_through_a_link_are_used_by_their_real_folder(
+    rig: dict[str, object], tmp_path: Path
+) -> None:
+    """~/releases becomes a link to /srv/cover/releases (ADR-182): the switch, the history and
+    the service's WorkingDirectory compare by the real folder."""
+    link = tmp_path / "releases-link"
+    link.symlink_to(rig["rel"])  # type: ignore[arg-type]
+    r = _run(rig, "v1.1.0", COVER_RELEASES=str(link), FAKE_WORKDIR=str(link / "current"))
+    assert r.returncode == 0, r.stderr
+    assert _live(rig) == "v1.1.0"
+    assert os.readlink(rig["rel"] / "current") == str(rig["rel"] / "v1.1.0")  # type: ignore[operator]
+    assert "v1.1.0 live" in (rig["rel"] / "history.log").read_text()  # type: ignore[operator]
+
+
+def test_a_release_for_user_cover_is_not_installed_over_the_old_unit(
+    rig: dict[str, object],
+) -> None:
+    """ADR-182: a release whose unit runs as `cover`, on a server that does not yet: the move is a
+    person's (scripts/move-to-cover-user.sh); the old unit's install commands are not printed."""
+    unit = rig["rel"] / "v1.1.0" / "deploy" / "cover-web.service"  # type: ignore[operator]
+    unit.parent.mkdir()
+    unit.write_text("[Service]\nUser=cover\n")
+    r = _run(rig, "v1.1.0", FAKE_WORKDIR="/home/dev/elsewhere")
+    assert r.returncode == 2 and "move-to-cover-user.sh" in r.stderr
+    assert "sudo cp" not in r.stderr and _live(rig) == "v1.0.0"

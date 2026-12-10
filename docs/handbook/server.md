@@ -5,7 +5,7 @@ One Hetzner VPS (Ubuntu 26.04, 168.119.50.82). Three things run on it:
 | what | how | where |
 |---|---|---|
 | Caddy | systemd `caddy`, config `/etc/caddy/Caddyfile` (copy of deploy/Caddyfile) | ports 80/443, https://covers.suns.nu and https://covers.s2dio.living (the same studio, ADR-157), certificates from Let's Encrypt, renewed by itself |
-| Cover Studio | systemd `cover-web` (deploy/cover-web.service) | 127.0.0.1:8080 only, behind Caddy |
+| Cover Studio | systemd `cover-web` (deploy/cover-web.service), as user `cover` after the move (below) | 127.0.0.1:8080 only, behind Caddy |
 | watchdog, backup | cron of user dev | every 10 minutes, every night 02:30 |
 | Claude Code's rounds | cron of user dev, scripts/rounds/run.sh (ADR-163) | daily 18:30 (answers and Desk remarks), Mondays 07:00 (weekly proposals); the watchdog mails when the daily one stops |
 
@@ -22,6 +22,33 @@ sudo systemctl reload caddy              # after a change of deploy/Caddyfile (c
 tail /var/log/caddy/covers.log           # who visited
 sudo fail2ban-client status sshd         # banned addresses
 ```
+
+## The service user `cover` (ADR-182)
+
+Prepared 10 Dec 2026; done once Rick has run the steps. The studio runs as its own user `cover`
+(no shell, no sudo, no docker), which cannot see `/home` or change its own code; it writes only
+`/srv/cover/data`. `dev` keeps the crons, the rounds and the sessions, and writes the data
+through the group `cover`. `~/cover-data`, `~/releases` and the repository's `models/` are links
+into `/srv/cover`, so every command in this handbook keeps working.
+
+```
+scripts/move-to-cover-user.sh            # the steps for a person (sudo), in order, and the undo
+scripts/move-to-cover-user.sh --check    # as dev, read-only: what is ready, what is not
+sudoedit /etc/cover/cover.env            # a secret (key) after the move; then:
+sudo systemctl restart cover-web
+journalctl -u cover-web --since "-2 min" | grep config:   # e.g. "TURNSTILE_SECRET_KEY is not set"
+```
+
+| what | where | owner, mode |
+|---|---|---|
+| the code (releases) | /srv/cover/releases (`current` = live) | dev:cover 2750 |
+| the releases' Python | /srv/cover/python | dev:cover 2750 |
+| the data | /srv/cover/data | cover:cover 2770 (group writes, new folders keep the group) |
+| the secrets | /etc/cover/cover.env (was deploy/.env; later deploy/.env links to it) | root:cover 640 |
+| caches | /var/cache/cover (made by systemd) | cover |
+
+Docker (film, e2e, icons) runs as dev's own rootless Docker, not through the docker group
+(`docker context use rootless`; `scripts/docker-env.sh`). Containers write mounted files as dev.
 
 ## Backups
 

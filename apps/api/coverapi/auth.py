@@ -25,6 +25,7 @@ import hmac
 import json
 import secrets
 import sqlite3
+import stat
 import threading
 import time
 from dataclasses import dataclass
@@ -260,7 +261,10 @@ class Auth:
             except sqlite3.OperationalError:
                 pass  # another process mid-write: it works the same, the next start switches
             db.executescript(SCHEMA)
-        db_path.chmod(0o600)
+        # only this account may read it (ADR-048); in a data folder shared with a group (setgid,
+        # /srv/cover/data: the service as `cover`, the scripts and crons as `dev`, ADR-182) that
+        # group too, else the crons could not open the users, mail or questions
+        db_path.chmod(0o660 if db_path.parent.stat().st_mode & stat.S_ISGID else 0o600)
 
     def _db(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)

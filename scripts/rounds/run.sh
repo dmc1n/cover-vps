@@ -4,6 +4,7 @@
 # log goes to ~/cover-data/rounds/<name>-<stamp>.log. Permission mode "auto": the same safety
 # checks as an interactive session; a refused action is not worked around (common.md).
 set -uo pipefail
+umask 0007  # what a round writes in the data stays the service's too (group cover, ADR-182)
 name=${1:?daily or weekly}
 here=$(cd "$(dirname "$0")" && pwd)
 logs=$HOME/cover-data/rounds

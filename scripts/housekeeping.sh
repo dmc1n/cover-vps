@@ -19,8 +19,13 @@ for arg in "$@"; do
     *) echo "usage: $0 [--dry-run]" >&2; exit 2 ;;
   esac
 done
+# after the move to user `cover` (ADR-182) ~/cover-data and ~/releases are links to /srv/cover/data
+# and /srv/cover/releases: the real folders are used (git knows a release by its real path), and
+# what this writes stays readable and writable for the group `cover` (the service)
+umask 0007
 DATA=${COVER_DATA_DIR:-$HOME/cover-data}
 RELEASES=${COVER_RELEASES:-$HOME/releases}
+[ ! -d "$RELEASES" ] || RELEASES=$(cd "$RELEASES" && pwd -P)
 SAFETY_DAYS=${SAFETY_DAYS:-14}
 RELEASES_KEEP=${RELEASES_KEEP:-8}
 REPO=$(cd "$(dirname "$0")/.." && pwd)
