@@ -57,11 +57,16 @@ const euro = (n: number) =>
     n,
   );
 
-async function post<T>(url: string, body: unknown): Promise<T> {
+async function post<T>(
+  url: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   const r = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
   const data = await r.json().catch(() => ({}));
   if (!r.ok)
@@ -203,23 +208,31 @@ export default function Configure() {
     setSent("");
   }, [product, opts]);
 
-  // a new proposal shortly after every change
+  // a new proposal shortly after every change; only the newest request's answer counts:
+  // a change aborts the one before, so an older quote never replaces a newer one
   useEffect(() => {
     if (!opts || !Object.keys(sizes).length) return;
+    const ctl = new AbortController();
     const t = setTimeout(async () => {
       setBusy(true);
       setError("");
       try {
-        setQuote(
-          await post<Quote>(`${API}/quote`, { product, sizes, colour, vents }),
+        const q = await post<Quote>(
+          `${API}/quote`,
+          { product, sizes, colour, vents },
+          ctl.signal,
         );
+        if (!ctl.signal.aborted) setQuote(q);
       } catch (e) {
-        setError(String(e).replace(/^Error: /, ""));
+        if (!ctl.signal.aborted) setError(String(e).replace(/^Error: /, ""));
       } finally {
-        setBusy(false);
+        if (!ctl.signal.aborted) setBusy(false);
       }
     }, 350);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      ctl.abort();
+    };
   }, [sizes, colour, vents, product, opts]);
 
   if (!opts)

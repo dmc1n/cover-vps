@@ -1005,22 +1005,32 @@ function CardView({
   const [aiNote, setAiNote] = useState("");
   const textRef = useRef<HTMLTextAreaElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  const load = useCallback(
-    () =>
-      Promise.all([
-        getJSON<Card>(`/api/desk/${id}`)
-          .then(setCard)
-          .catch((e) => setMsg(failText("Loading the card", e))),
-        api
-          .model(id)
-          .then((m) => {
-            setModel(m);
-            setStamp(Date.now());
-          })
-          .catch(() => setModel(null)),
-      ]),
-    [id],
+  // only the newest load counts: a slow answer from an earlier load (or from a card that was
+  // left) must not replace what is shown, since an approval sends this card's `cut` (ADR-171)
+  const loadSeq = useRef(0);
+  useEffect(
+    () => () => {
+      loadSeq.current++;
+    },
+    [],
   );
+  const load = useCallback(() => {
+    const seq = ++loadSeq.current;
+    const live = () => seq === loadSeq.current;
+    return Promise.all([
+      getJSON<Card>(`/api/desk/${id}`)
+        .then((c) => live() && setCard(c))
+        .catch((e) => live() && setMsg(failText("Loading the card", e))),
+      api
+        .model(id)
+        .then((m) => {
+          if (!live()) return;
+          setModel(m);
+          setStamp(Date.now());
+        })
+        .catch(() => live() && setModel(null)),
+    ]);
+  }, [id]);
   useEffect(() => {
     load();
   }, [load, rev]);
