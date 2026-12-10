@@ -84,6 +84,20 @@ def slow_upstream(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 @pytest.fixture(autouse=True)
+def _no_real_secrets(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tests never read the server's real secrets file (deploy/.env, or /etc/cover/cover.env):
+    with real Turnstile keys there every shop test was refused (10 Dec 2026). An empty file
+    through COVER_ENV_FILE (ADR-182); a test that needs a key sets its own."""
+    empty = tmp_path_factory.getbasetemp() / "no-secrets.env"
+    empty.touch()
+    monkeypatch.setenv("COVER_ENV_FILE", str(empty))
+    for name in ("TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _login_code_off_unless_set(monkeypatch: pytest.MonkeyPatch) -> None:
     from coverapi import auth as auth_module
     from coverapi.security import TWO_FACTOR_KEY
