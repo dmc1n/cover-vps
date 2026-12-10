@@ -351,3 +351,26 @@ def test_new_answers_carry_the_role_and_only_editors_and_admins_have_authority(
     assert cli.main(["new", "--json"]) == 0
     got = {a["username"]: a for a in json.loads(capsys.readouterr().out)["answers"]}
     assert (got["rens"]["role"], got["rens"]["authority"]) == ("editor (inactive)", False)
+
+
+def test_a_digest_is_queued_through_the_real_outbox(app: Any) -> None:
+    """The digest's mails go into the outbox through their own connection (mailer.queue). Sent
+    inside the digest's transaction they waited for its write lock: "database is locked" every
+    hour and no digest at all (found in the live journal, 10 Dec 2026)."""
+    import sqlite3
+
+    from coverengine.params import Registry
+
+    auth = app.state.auth
+    params = Registry.load(None).resolve()
+
+    def send(to: str, subject: str, text: str) -> None:  # as mailer.queue: its own connection
+        with sqlite3.connect(auth.path, timeout=0.5) as db:  # a short wait: fails, not hangs
+            db.execute("CREATE TABLE IF NOT EXISTS outbox_probe (recipient TEXT)")
+            db.execute("INSERT INTO outbox_probe VALUES (?)", (to,))
+
+    _add(app)
+    sent = Q.question_mails(auth, params, "https://studio", send)
+    assert sent["questions"] == 3
+    with sqlite3.connect(auth.path) as db:
+        assert db.execute("SELECT count(*) FROM outbox_probe").fetchone()[0] == 3
