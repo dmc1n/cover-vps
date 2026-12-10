@@ -21,6 +21,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from coverengine.atomic import write_json
 from coverengine.errors import CoverError
 from coverengine.params.registry import list_families, read_cover_definition
 
@@ -100,7 +101,7 @@ def set_info(model_dir: Path, changes: dict[str, Any]) -> dict[str, Any]:
             doc[key] = value
     if not is_no_cover(doc):
         doc.pop(NO_COVER_REASON, None)
-    path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    write_json(path, doc)  # never half written; the API holds the cover's lock (review M1)
     return info(model_dir)
 
 

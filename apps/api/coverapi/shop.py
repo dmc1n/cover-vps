@@ -1747,6 +1747,7 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
         from coverengine.io.kind import confirm
 
         from coverapi import desk
+        from coverapi.cover_file import cover_lock, write_cover
         from coverapi.jobs import JobSpec
 
         with sqlite3.connect(auth.path) as db:
@@ -1789,16 +1790,18 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
         if cover(["import", str(src), "--out", str(model), "--units", "mm", "--up", "z"]):
             raise HTTPException(500, "the order's cover could not be made")
         confirm(model, "cover")
-        if qd["product"] in ("dining_set", "round_set"):
-            doc = json.loads((model / "cover.json").read_text())
-            doc.setdefault("parameters", {}).setdefault("features", {})["middle_cord"] = True
-            (model / "cover.json").write_text(json.dumps(doc, indent=2) + "\n")
         c = d["customer"]
         sizes = ", ".join(f"{k} {v}" for k, v in qd["sizes_cm"].items())
         support = d["quote"]["input"]["support"]
         notes = (f"Shop order {oid}: {c['name']} ({c['city']}), {qd['product']} {sizes}, "
                  f"{qd['colour']}, support {support}")  # fmt: skip
-        set_info(model, {"status": "draft", "tags": ["order", "shop"], "notes": notes})
+        # cover.json's read-modify-writes under the cover's lock, never half written (review M1)
+        with cover_lock(model):
+            if qd["product"] in ("dining_set", "round_set"):
+                doc = json.loads((model / "cover.json").read_text())
+                doc.setdefault("parameters", {}).setdefault("features", {})["middle_cord"] = True
+                write_cover(model / "cover.json", doc)
+            set_info(model, {"status": "draft", "tags": ["order", "shop"], "notes": notes})
         desk.mark_order(model, oid, who, learning, b2b)  # first in the Desk's queue (ADR-128)
         jobs.submit(JobSpec(model_id, ["hull", "cut", "flatten", "export"], {}))
         with sqlite3.connect(auth.path) as db:

@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from coverapi.cover_file import cover_lock
 from coverapi.jobs import Jobs, JobSpec, store_upload
 from coverapi.plan import plan, save_seams
 from coverapi.references import ZipTooLarge, register, unpack
@@ -463,7 +464,8 @@ def create_app(
             raise HTTPException(400, "production needs the Desk's approval of the current cutting "
                                 "file: approve the cover on the Desk first")  # fmt: skip
         try:
-            return set_info(d, changes)
+            with cover_lock(d):  # a read-modify-write of cover.json (coverapi/cover_file.py)
+                return set_info(d, changes)
         except CoverError as exc:
             raise HTTPException(400, str(exc)) from None
 

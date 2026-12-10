@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from coverapi.cover_file import cover_lock, write_cover
 from coverapi.store import UPLOAD_SUFFIXES, Store, slug
 
 REFERENCE_PDF = "reference.pdf"
@@ -186,6 +187,7 @@ def register(store: Store, batch: Batch) -> list[dict[str, Any]]:
             "tags": ["reference", f"batch-{batch.id}"],
             "notes": f"Reference {p.name}: {p.model.name} with {p.drawing.name}. {note}",
         }
-        (d / "cover.json").write_text(json.dumps(cover, indent=2) + "\n", encoding="utf-8")
+        with cover_lock(d):  # never half written, like every cover.json write (review M1)
+            write_cover(d / "cover.json", cover)
         out.append({"model_id": model_id, "name": p.name, "source": str(p.model), "note": note})
     return out
