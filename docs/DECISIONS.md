@@ -6681,3 +6681,7 @@ SUMMARY.md items 8–10) found leftovers of ADR-171. The owner chose to fix the 
    keeps the flags and fails when a new web package brings an install script. The Worker
    (apps/site) keeps its scripts: workerd downloads its binary there; it runs only on the
    operator's machine, never in release.sh. The weekly round's release authority stays #131.
+3. *Worker flags* (F10): `apps/site/src/flags.ts` reads PREVIEW, AGENT_API and DEALER_EMBED as
+   booleans ("1", "true", "yes", "on"; anything else off). PREVIEW = "0" was read as on and opened
+   the preview-only paths (agent API, demo dealers, the preview's own build). Live is unchanged:
+   wrangler.toml sets AGENT_API = "1" and PREVIEW only on the preview, as "1".

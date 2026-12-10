@@ -3,6 +3,7 @@
 // B2B session cookie (b2b_*) goes through in both directions, and nothing else does (the studio's
 // own cookies never pass). Nothing here is cached at the edge or indexed.
 
+import { isPreview } from "./flags.ts"; // ADR-172
 import type { Env } from "./worker.ts";
 
 export const B2B = /^\/(b2b(\/|$)|api\/b2b\/)/;
@@ -20,7 +21,7 @@ function b2bCookies(req: Request): string {
 export async function b2b(req: Request, url: URL, env: Env): Promise<Response> {
   const api = url.pathname.startsWith("/api/");
   // the preview (preview.<domain>): this build's own page, the studio's API
-  if (!api && env.PREVIEW && env.ASSETS) {
+  if (!api && isPreview(env) && env.ASSETS) {
     const res = await env.ASSETS.fetch(new Request(new URL("/b2b.html", url), req));
     const out = new Response(res.body, res);
     out.headers.set("x-robots-tag", "noindex, nofollow");

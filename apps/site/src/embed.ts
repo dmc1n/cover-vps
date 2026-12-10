@@ -7,6 +7,7 @@
 // Only where it is switched on: the preview always, the live site with DEALER_EMBED = "1"
 // (after the owner's go). /embed-demo: the preview only.
 
+import { flag, isPreview } from "./flags.ts"; // ADR-172
 import type { Env } from "./worker.ts";
 
 export const EMBED = /^\/(embed\/|api\/embed\/)/;
@@ -17,13 +18,13 @@ const YEAR = 31536000;
 const HOP = ["cookie", "host", "x-link-key", "x-site-host", "x-client-ip", "cf-connecting-ip"];
 
 export function embedOn(env: Env): boolean {
-  return Boolean(env.PREVIEW) || env.DEALER_EMBED === "1";
+  return isPreview(env) || flag(env.DEALER_EMBED);
 }
 
 export async function embed(req: Request, url: URL, env: Env): Promise<Response> {
   if (SCRIPT.test(url.pathname) && ["GET", "HEAD"].includes(req.method)) {
     const res =
-      env.PREVIEW && env.ASSETS
+      isPreview(env) && env.ASSETS
         ? await env.ASSETS.fetch(new Request(new URL(url.pathname, url), { method: req.method }))
         : await fetch(new URL(url.pathname, env.STUDIO_URL), {
             method: req.method,
@@ -65,7 +66,7 @@ export async function embed(req: Request, url: URL, env: Env): Promise<Response>
 
 /** The preview's demo: two made-up dealer sites around the component (this build's files). */
 export async function demo(req: Request, url: URL, env: Env): Promise<Response> {
-  if (!env.PREVIEW || !env.ASSETS) return new Response("not here", { status: 404 });
+  if (!isPreview(env) || !env.ASSETS) return new Response("not here", { status: 404 });
   const file = /^\/embed-demo\/?$/.test(url.pathname) ? "/embed-demo.html" : url.pathname;
   const res = await env.ASSETS.fetch(new Request(new URL(file, url), { method: req.method }));
   const out = new Response(res.body, res);

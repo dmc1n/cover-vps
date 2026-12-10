@@ -8,6 +8,7 @@
 import { AGENT, AGENT_B2B, agent, agentOn } from "./agent.ts"; // ADR-139
 import { B2B, b2b } from "./b2b.ts"; // .ts: node runs the tests on the sources
 import { DEMO, EMBED, demo, embed, embedOn } from "./embed.ts"; // ADR-150
+import { isPreview } from "./flags.ts"; // PREVIEW = "0" is off (ADR-172)
 
 export interface Env {
   ASSETS?: Fetcher; // the preview only: its own fresh build of the shop
@@ -101,11 +102,11 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
       if (AGENT.test(url.pathname)) return agent(req, url, env);
     }
     // the preview's llms.txt with its agent section (the live one is the studio's, unchanged)
-    if (url.pathname === "/llms.txt" && env.PREVIEW && env.ASSETS) return agent(req, url, env);
+    if (url.pathname === "/llms.txt" && isPreview(env) && env.ASSETS) return agent(req, url, env);
     if (B2B.test(url.pathname)) return b2b(req, url, env); // the B2B shop, its login (ADR-104)
     // the preview (preview.<domain>): this build's own pages and files, the studio's data,
     // never indexed; the live site changes only with a studio release
-    if (env.PREVIEW && env.ASSETS) {
+    if (isPreview(env) && env.ASSETS) {
       if (url.pathname === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n");
       // a bridge until the studio's next release: the story's data and texts from this build
       if (url.pathname.startsWith("/api/shop/story/")) {
