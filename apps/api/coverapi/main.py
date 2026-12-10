@@ -122,6 +122,10 @@ def create_app(
     from coverapi import mailer, webshop
 
     mailer.install(app, auth)  # the outbox and the send log (ADR-129)
+    if login_required:  # the served app: settings that would fail open, said loudly (ADR-172)
+        from coverapi import config_checks
+
+        app.state.config_since = config_checks.log_at_start(auth)
 
     webshop.install(app, auth, store.root / "quotes", store.models)
     from coverapi import own_reference

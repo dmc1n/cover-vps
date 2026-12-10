@@ -33,3 +33,89 @@ def test_the_served_app_refuses_login_off_on_an_open_host(
     assert not (tmp_path / "data").exists()  # refused before anything was made
     monkeypatch.setenv("COVER_HOST", "127.0.0.1")
     assert main.default_app() is not None
+
+
+@pytest.fixture()
+def env_file(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    from coverapi import security
+
+    f = tmp_path / "deploy.env"
+    monkeypatch.setattr(security, "_env_file", lambda: f)
+    for name in ("TURNSTILE_SECRET_KEY", "TURNSTILE_SITE_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    return f
+
+
+def test_the_env_file_reads_the_usual_variants(env_file: Any) -> None:
+    """F5: `export`, spaces around `=`, quotes and a BOM no longer read as "unset"."""
+    from coverapi.security import env_entries, env_state, env_value
+
+    env_file.write_text(
+        "﻿A_KEY=one\n"
+        "export B_KEY=two\n"
+        "C_KEY = 'three'\n"
+        '  D_KEY="four four"\n'
+        "# E_KEY=commented\n"
+        "F_KEY: five\n"
+        "A_KEY=last wins\n",
+        encoding="utf-8",
+    )
+    got = env_entries()
+    assert got == {"A_KEY": "last wins", "B_KEY": "two", "C_KEY": "three", "D_KEY": "four four"}
+    assert env_value("B_KEY") == "two"
+    states = (env_state("C_KEY"), env_state("E_KEY"), env_state("F_KEY"))
+    assert states == ("set", "missing", "unreadable")
+
+
+def _app(tmp_path: Any, shop: dict[str, Any]) -> Any:
+    from coverapi.main import create_app
+
+    app = create_app(tmp_path / "data")
+    app.state.auth.set_setting("shop", shop)
+    return app
+
+
+def test_turnstile_off_on_a_live_shop_is_an_error_on_the_admins_banner(
+    tmp_path: Any, env_file: Any
+) -> None:
+    from coverapi import config_checks
+    from fastapi.testclient import TestClient
+
+    preview = _app(tmp_path / "a", {})
+    assert config_checks.warnings(preview.state.auth) == []  # not live, nothing set: quiet
+    app = _app(tmp_path / "b", {"domain": "shop.example"})
+    c = TestClient(app)
+    [w] = c.get("/api/admin/system").json()["config_warnings"]
+    assert w["level"] == "error" and "TURNSTILE_SECRET_KEY is not set" in w["text"]
+    [p] = c.get("/api/admin/problems").json()["problems"]
+    assert p["kind"] == "config" and p["text"] == w["text"]
+    # a line the app cannot read is said as such, never as "off" silently
+    env_file.write_text("TURNSTILE_SECRET_KEY: 0x4AAAA\nTURNSTILE_SITE_KEY=0x4BBBB\n")
+    texts = [w["text"] for w in config_checks.warnings(app.state.auth)]
+    assert any("cannot read" in t for t in texts), texts
+    # both keys readable: nothing to say
+    env_file.write_text("export TURNSTILE_SECRET_KEY = 0x4AAAA-secret\nTURNSTILE_SITE_KEY=0x4BB\n")
+    assert config_checks.warnings(app.state.auth) == []
+    assert c.get("/api/admin/problems").json() == {"problems": []}
+    # one key only, on the preview: a warning, not on the banner
+    env_file.write_text("TURNSTILE_SECRET_KEY=0x4AAAA-secret\n")
+    [w] = config_checks.warnings(preview.state.auth)
+    assert w["level"] == "warning" and "TURNSTILE_SITE_KEY is not set" in w["text"]
+    # Cloudflare's always-pass test secret on the live shop (the value itself never shown)
+    secret = config_checks.TURNSTILE_TEST_PASS
+    env_file.write_text(f"TURNSTILE_SECRET_KEY={secret}\nTURNSTILE_SITE_KEY=1x00000000000AA\n")
+    [w] = config_checks.warnings(app.state.auth)
+    assert "always-pass" in w["text"] and secret not in w["text"]
+
+
+def test_the_served_app_logs_the_warnings_at_start(
+    tmp_path: Any, env_file: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    from coverapi.main import create_app
+
+    app = create_app(tmp_path / "data", login_required=True)
+    app.state.auth.set_setting("shop", {"domain": "shop.example"})
+    with caplog.at_level("WARNING", logger="coverapi.config"):
+        again = create_app(tmp_path / "data", login_required=True)
+    assert any("TURNSTILE_SECRET_KEY is not set" in r.getMessage() for r in caplog.records)
+    assert again.state.config_since > 0

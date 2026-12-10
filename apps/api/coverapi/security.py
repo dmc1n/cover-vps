@@ -555,6 +555,8 @@ def install(app: FastAPI, auth: Auth, required: bool) -> None:
         require(request, "admin")
         from coverengine import __version__
 
+        from coverapi import config_checks
+
         store = app.state.store
         disk = shutil.disk_usage(store.root)
         backup = store.root / "last_backup.txt"
@@ -576,6 +578,7 @@ def install(app: FastAPI, auth: Auth, required: bool) -> None:
             "alert_email": auth.setting("alert_email", "rick@s2dio.industries"),
             "alerts": _tail(store.root / "alerts.log", 15),
             "open_problems": [p["text"] for p in open_problems(store.root / "watchdog.json")],
+            "config_warnings": config_checks.warnings(auth),  # ADR-172
         }
 
     @app.get("/api/admin/problems")
@@ -583,7 +586,11 @@ def install(app: FastAPI, auth: Auth, required: bool) -> None:
         """The watchdog's open problems with when each started: the admins' red banner
         (ADR-153). Read from <data>/watchdog.json, which scripts/watchdog.py keeps."""
         require(request, "admin")
-        return {"problems": open_problems(app.state.store.root / "watchdog.json")}
+        from coverapi import config_checks
+
+        found = open_problems(app.state.store.root / "watchdog.json")
+        since = float(getattr(app.state, "config_since", 0.0))
+        return {"problems": found + config_checks.as_problems(auth, since)}  # ADR-172
 
     @app.put("/api/admin/alert-email")
     def alert_email(req: TestMailRequest, request: Request) -> dict[str, Any]:
@@ -628,26 +635,61 @@ def open_problems(path: Any) -> list[dict[str, Any]]:
     return sorted(out, key=lambda p: (p["since"], p["key"]))
 
 
+ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$")
+
+
+def _env_file() -> Any:
+    from coverengine.params.registry import repo_root
+
+    return repo_root() / "deploy" / ".env"
+
+
+def _env_lines() -> list[str]:
+    env = _env_file()
+    try:
+        text = env.read_text(encoding="utf-8-sig") if env.is_file() else ""  # -sig: a BOM
+    except (OSError, UnicodeDecodeError):
+        return []
+    return text.splitlines()
+
+
+def env_entries() -> dict[str, str]:
+    """deploy/.env as NAME -> value. One rule for every reader: `NAME=value`, also with
+    `export `, spaces around `=` and quotes around the value; comments skipped; the last line of
+    a name wins (security review 10 Dec 2026, F5: a slightly different line no longer reads as
+    "unset"). Never logged."""
+    out: dict[str, str] = {}
+    for line in _env_lines():
+        if line.lstrip().startswith("#"):
+            continue
+        m = ENV_LINE.match(line)
+        if m:
+            value = m.group(2)
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                value = value[1:-1]
+            out[m.group(1)] = value.strip()
+    return out
+
+
+def env_state(name: str) -> str:
+    """ "set", "missing", or "unreadable": deploy/.env names it on a line the reader cannot
+    parse (e.g. `NAME: value`), so the app would take it as unset. The value is never read out."""
+    import os
+
+    if os.environ.get(name) or env_entries().get(name):
+        return "set"
+    if any(name in ln and not ln.lstrip().startswith("#") for ln in _env_lines()):
+        return "unreadable"
+    return "missing"
+
+
 def env_value(name: str) -> str:
     """A key from the environment, else from deploy/.env (as the AI's keys): the app runs as a
     service that does not load that file itself. Never logged."""
     import os
 
-    from coverengine.params.registry import repo_root
-
-    value = os.environ.get(name, "")
-    env = repo_root() / "deploy" / ".env"
-    if not value and env.is_file():
-        for line in env.read_text(encoding="utf-8").splitlines():
-            if line.startswith(f"{name}="):
-                value = line.split("=", 1)[1].strip().strip("'\"")
-    return value
+    return os.environ.get(name, "") or env_entries().get(name, "")
 
 
 def _env_has(name: str) -> bool:
-    from coverengine.params.registry import repo_root
-
-    env = repo_root() / "deploy" / ".env"
-    return env.is_file() and any(
-        line.startswith(f"{name}=") for line in env.read_text().splitlines()
-    )
+    return name in env_entries()

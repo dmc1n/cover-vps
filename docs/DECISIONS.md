@@ -6689,3 +6689,13 @@ SUMMARY.md items 8–10) found leftovers of ADR-171. The owner chose to fix the 
    loopback address (127.0.0.1, ::1, localhost); otherwise `cover-web` refuses to start. The e2e
    scripts run on the default 127.0.0.1 and are unchanged; production has COVER_LOGIN=on. Not
    done: `create_app`'s library default `login_required=False` stays (the tests rely on it).
+5. *Turnstile* (F5): one `.env` reader (`security.env_entries`: `export `, spaces around `=`,
+   quotes, a BOM) for every key the app reads from deploy/.env, and `env_state` says "set",
+   "missing" or "unreadable" without reading a value out. New `coverapi/config_checks.py`: at
+   start-up (the served app) every warning goes to the journal; `/api/admin/system` lists them
+   (`config_warnings`); errors join the admins' red banner (`/api/admin/problems`, kind
+   "config"). Turnstile errors: a key on a line the app cannot read; the secret missing while
+   the shop is live (its `domain` is set or the Mollie key is live); one key without the other
+   on a live shop (a warning elsewhere); Cloudflare's always-pass test secret on a live shop.
+   Not done (live behaviour, the owner's): failing closed on /api/shop/suggest without a secret,
+   and a watchdog mail for it.
