@@ -108,3 +108,46 @@ def test_the_headrest_sizes_are_asked_only_with_a_headrest() -> None:
     }
     assert fields["headrest"]["min"] is None and fields["headrest"]["default"] is False
     assert fields["headrest_height_cm"]["requires"] == "headrest"
+
+
+def test_a_piece_exactly_one_roll_wide_is_laid_along_the_roll() -> None:
+    """Review 10 Dec 2026: a 290 cm round top split into 2 x 145.0 cm strips is, with the
+    allowance, 1480.000000000102 mm wide by float noise; each 293 cm strip was then laid across
+    the roll and counted as 148 cm of it (219 cm sold for less than 218 cm). Only the float
+    edge is fixed: whether a bigger cover may ever be cheaper is the owner's question #133."""
+    g = {"table_height_cm": 40, "chairs": True}
+    a = quote.proposal("round_set", {**g, "table_diameter_cm": 218}, PARAMS)
+    b = quote.proposal("round_set", {**g, "table_diameter_cm": 219}, PARAMS)
+    assert b["roll_m"] >= a["roll_m"]
+    assert b["price"]["sale_eur"] >= a["price"]["sale_eur"]
+    # the top's strips lie along the roll: the roll is at least as long as each strip
+    strips = [x for x in b["pieces"] if x["name"].startswith("top")]
+    assert len(strips) == 2
+    assert all(b["roll_m"] * 100 >= max(x["cut_width_cm"], x["cut_height_cm"]) for x in strips)
+
+
+@pytest.mark.parametrize(
+    ("product", "given"),
+    [
+        ("item", {"length_cm": 30, "width_cm": 141, "height_cm": 138}),
+        ("item", {"length_cm": 150, "width_cm": 250, "height_cm": 150}),
+        (
+            "bbq_gas",
+            {
+                "width_cm": 156,
+                "depth_cm": 40,
+                "closed_height_cm": 160,
+                "shelf_height_cm": 40,
+                "hood_width_cm": 40,
+            },
+        ),  # fmt: skip
+    ],
+)
+def test_every_cut_wall_fits_the_roll_one_way(product: str, given: dict) -> None:
+    """Review 10 Dec 2026: the item's back wall was cut 149.0 x 148.5 cm on a roll with 148 cm
+    usable (CLAUDE.md rule 5); with the hem below it, it is now split."""
+    q = quote.proposal(product, given, PARAMS)
+    roll = float(PARAMS["roll.usable_width_mm"]) / 10
+    for x in q["pieces"]:
+        assert min(x["cut_width_cm"], x["cut_height_cm"]) <= roll, x
+    assert any(x["name"] == "back-1" for x in q["pieces"])

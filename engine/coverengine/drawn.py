@@ -157,16 +157,37 @@ def _strips(name: str, x: float, y0: float, y1: float, z: float, roll: float) ->
     ]  # fmt: skip
 
 
-def box(p: dict[str, Any], roll: float = math.inf) -> list[Piece]:
+def _wall(name: str, a: tuple[float, float], b: tuple[float, float], h: float, roll: float,
+          hem: float = 0.0, up_first: bool = False) -> list[Piece]:  # fmt: skip
+    """An upright wall on the ground from a to b (x, y), h high. Wider than the roll both ways
+    (its height with the hem below it), it is split along its length into pieces the roll can
+    take, seams upright (CLAUDE.md rule 5; review 10 Dec 2026). up_first: the corners in the
+    order a, a up, b up, b (else a, b, b up, a up), as the walls were always written."""
+    length = math.dist(a, b)
+    n = math.ceil(length / roll) if length > roll and h + hem > roll else 1
+    cuts = [a] + [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n)
+                  for k in range(1, n)] + [b]  # fmt: skip
+    out = []
+    for k in range(n):
+        (x0, y0), (x1, y1) = cuts[k], cuts[k + 1]
+        face: Face = ([(x0, y0, 0), (x0, y0, h), (x1, y1, h), (x1, y1, 0)] if up_first
+                      else [(x0, y0, 0), (x1, y1, 0), (x1, y1, h), (x0, y0, h)])  # fmt: skip
+        out.append(Piece(name if n == 1 else f"{name}-{k + 1}", [face]))
+    return out
+
+
+def box(p: dict[str, Any], roll: float = math.inf, hem: float = 0.0) -> list[Piece]:
+    """A flat top on four walls. hem (mm): the hem allowance the cut adds below each wall,
+    counted when a wall is checked against the roll."""
     x, y, h = _cm(p, "length_cm"), _cm(p, "depth_cm"), _cm(p, "height_cm")
     if y > x:  # the long side along x
         x, y = y, x
     return [
         *_strips("top", x, 0.0, y, h, roll),
-        Piece("back", [[(0, 0, 0), (x, 0, 0), (x, 0, h), (0, 0, h)]]),
-        Piece("front", [[(0, y, 0), (0, y, h), (x, y, h), (x, y, 0)]]),
-        Piece("left", [[(0, 0, 0), (0, 0, h), (0, y, h), (0, y, 0)]]),
-        Piece("right", [[(x, 0, 0), (x, y, 0), (x, y, h), (x, 0, h)]]),
+        *_wall("back", (0, 0), (x, 0), h, roll, hem),
+        *_wall("front", (0, y), (x, y), h, roll, hem, up_first=True),
+        *_wall("left", (0, 0), (0, y), h, roll, hem, up_first=True),
+        *_wall("right", (x, 0), (x, y), h, roll, hem),
     ]
 
 
@@ -492,10 +513,11 @@ def cone_round(p: dict[str, Any], roll_mm: float) -> list[Piece]:
     return pieces
 
 
-def hip_box(p: dict[str, Any], roll: float = math.inf) -> list[Piece]:
+def hip_box(p: dict[str, Any], roll: float = math.inf, hem: float = 0.0) -> list[Piece]:
     """A box with a hipped roof (ADR-119: a gas or pellet grill, a kamado with side tables or in
     a table): four walls to the eaves, the roof rising `rise_cm` to a ridge along the long side,
-    every roof face at the same slope, so water runs off all round (rule 12). All pieces flat."""
+    every roof face at the same slope, so water runs off all round (rule 12). All pieces flat.
+    A wall wider than the roll both ways is split like a box's; the roof is not split yet."""
     x, y, h = _cm(p, "length_cm"), _cm(p, "depth_cm"), _cm(p, "height_cm")
     rise = _cm(p, "rise_cm", 0)
     if y > x:  # the ridge along the long side
@@ -511,20 +533,23 @@ def hip_box(p: dict[str, Any], roll: float = math.inf) -> list[Piece]:
         Piece("roof-front", [front]),
         Piece("roof-left", [[(0, 0, h), r0, (0, y, h)]]),
         Piece("roof-right", [[(x, 0, h), (x, y, h), r1]]),
-        Piece("back", [[(0, 0, 0), (x, 0, 0), (x, 0, h), (0, 0, h)]]),
-        Piece("front", [[(0, y, 0), (0, y, h), (x, y, h), (x, y, 0)]]),
-        Piece("left", [[(0, 0, 0), (0, 0, h), (0, y, h), (0, y, 0)]]),
-        Piece("right", [[(x, 0, 0), (x, y, 0), (x, y, h), (x, 0, h)]]),
+        *_wall("back", (0, 0), (x, 0), h, roll, hem),
+        *_wall("front", (0, y), (x, y), h, roll, hem, up_first=True),
+        *_wall("left", (0, 0), (0, y), h, roll, hem, up_first=True),
+        *_wall("right", (x, 0), (x, y), h, roll, hem),
     ]
 
 
-def build(shape: str, params: dict[str, Any], roll_mm: float) -> list[Piece]:
+def build(shape: str, params: dict[str, Any], roll_mm: float, hem_mm: float = 0.0) -> list[Piece]:
+    """The pieces of a drawn shape, none wider than roll_mm both ways. hem_mm: the hem allowance
+    the cut adds below the walls (a box's and a hipped box's walls are split by it; the other
+    shapes do not split their walls yet)."""
     if shape == "cone round":
         return cone_round(params, roll_mm)
     if shape == "hip box":
-        return hip_box(params, roll_mm)
+        return hip_box(params, roll_mm, hem_mm)
     if shape == "box":
-        return box(params, roll_mm)
+        return box(params, roll_mm, hem_mm)
     if shape == "sloped box":
         return sloped_box(params, roll_mm)
     if shape == "L shape":

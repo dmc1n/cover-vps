@@ -248,7 +248,10 @@ def proposal(product: str, given: dict[str, Any], params: EffectiveParams,
     shape, sizes, facts = _sizes(product, given, params)
     allowance = _p(params, "stitching.allowance_mm")
     roll_usable = _p(params, "roll.usable_width_mm")
-    pieces = drawn.build(shape, sizes, roll_usable - 2 * allowance)
+    # a piece exactly one roll wide fits it: 2 x 145.0 cm strips + allowance came out as
+    # 1480.000000000102 mm and were laid across the roll (review 10 Dec 2026)
+    fits = roll_usable + 1e-6  # param-ok: float noise, mm
+    pieces = drawn.build(shape, sizes, roll_usable - 2 * allowance, _p(params, "hem.allowance_mm"))
     out_pieces, rects, cut_area, area3d = [], [], 0.0, 0.0
     hem_mm = 0.0
     for p in pieces:
@@ -269,16 +272,16 @@ def proposal(product: str, given: dict[str, Any], params: EffectiveParams,
             hem_mm += float(np.ptp(bottom[:, 0]) + np.ptp(bottom[:, 1])) if not band else w
         hem = _p(params, "hem.allowance_mm") if on_floor else 0.0
         cw, ch = w + 2 * allowance, h + 2 * allowance + hem
-        if cw > roll_usable and ch <= roll_usable:
+        if cw > fits and ch <= fits:
             cw, ch = ch, cw
-        rects.append((min(cw, ch), max(cw, ch)) if max(cw, ch) <= roll_usable else (cw, ch))
+        rects.append((min(cw, ch), max(cw, ch)) if max(cw, ch) <= fits else (cw, ch))
         cut_area += cw * ch
         area3d += area
         out_pieces.append({"name": p.name, "width_cm": round(w / MM_PER_CM, 1),
                            "height_cm": round(h / MM_PER_CM, 1),
                            "cut_width_cm": round(cw / MM_PER_CM, 1),
                            "cut_height_cm": round(ch / MM_PER_CM, 1)})  # fmt: skip
-    roll_mm = _shelf([(min(r), max(r)) if max(r) <= roll_usable else r for r in rects], roll_usable)
+    roll_mm = _shelf([(min(r), max(r)) if max(r) <= fits else r for r in rects], fits)
     # vents: one per full metre of every side, at least one per side (owner, 1 Oct 2026)
     from coverengine.finish.finish import vent_count
 
@@ -375,7 +378,12 @@ def preview_glb(product: str, given: dict[str, Any], params: EffectiveParams) ->
 
     shape, sizes, _ = _sizes(product, given, params)
     allowance = _p(params, "stitching.allowance_mm")
-    pieces = drawn.build(shape, sizes, _p(params, "roll.usable_width_mm") - 2 * allowance)
+    pieces = drawn.build(
+        shape,
+        sizes,
+        _p(params, "roll.usable_width_mm") - 2 * allowance,
+        _p(params, "hem.allowance_mm"),
+    )
     sc = drawn.scene(pieces)
     parts = []
     for i, (name, g) in enumerate(sc.geometry.items()):

@@ -1819,7 +1819,7 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
         qd = d["quote"]["quote"]
         p = shop_params(auth)
         roll = float(p["roll.usable_width_mm"]) - 2 * float(p["stitching.allowance_mm"])
-        pieces = drawn.build(qd["shape"], qd["sizes_cm"], roll)
+        pieces = drawn.build(qd["shape"], qd["sizes_cm"], roll, float(p["hem.allowance_mm"]))
         model_id = f"order-{oid}"
         model = store.models / model_id
         src = store.uploads / model_id / "cover.glb"
