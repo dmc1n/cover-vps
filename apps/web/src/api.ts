@@ -682,10 +682,12 @@ export const shopAdmin = {
     send("PUT", `/api/admin/orders/${id}`, { status }).then((r) =>
       json<unknown>(r),
     ),
-  produce: (id: number) =>
-    send("POST", `/api/admin/orders/${id}/produce`).then((r) =>
-      json<{ model_id: string }>(r),
-    ),
+  /** testPayment: an admin sends an order paid with a Mollie test payment anyway (ADR-172) */
+  produce: (id: number, testPayment = false) =>
+    send(
+      "POST",
+      `/api/admin/orders/${id}/produce${testPayment ? "?test_payment=true" : ""}`,
+    ).then((r) => json<{ model_id: string }>(r)),
   linkKey: () =>
     send("POST", "/api/admin/shop/link-key").then((r) =>
       json<{ key: string; note: string }>(r),
@@ -850,6 +852,8 @@ export interface ShopOrder {
     shipping_eur: number;
     /** a line of a B2B order on account (ADR-104) */
     b2b?: { order: number; po: string; qty: number; company: string };
+    /** Mollie's mode of the payment that paid it: "test" moved no money (ADR-172) */
+    payment_mode?: string;
     quote: {
       input: { support: string };
       quote: {

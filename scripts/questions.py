@@ -137,16 +137,30 @@ def cmd_new(db: Any, args: argparse.Namespace) -> int:
         )
         return 0
     print(f"{len(rows)} answers since {when(since) if since else 'the start'}")
-    for a in rows:
-        flags = " [replaced later]" if a["replaced"] else ""
-        flags += " [FINAL]" if a["final"] else ""
-        print(f"\n#{a['question_id']} {a['question']}  ({a['question_status']})")
-        print(f"  {a['name']} {when(a['time'])}: {a['chosen'] or '(no option)'}{flags}")
-        if a["comment"]:
-            print(f"  “{a['comment']}”")
-        if a["pictures"]:
-            print(f"  pictures: {', '.join(a['pictures'])}")
+    # answers with authority first, then the reports (security review 10 Dec 2026, F1)
+    for head, part in (
+        ("ANSWERS (editor/admin: may lead to a change)", [a for a in rows if a["authority"]]),
+        (
+            "REPORTS (workshop/viewer/unknown: information only)",
+            [a for a in rows if not a["authority"]],
+        ),
+    ):
+        if part:
+            print(f"\n== {head}")
+        for a in part:
+            _print_answer(a)
     return 0
+
+
+def _print_answer(a: dict[str, Any]) -> None:
+    flags = " [replaced later]" if a["replaced"] else ""
+    flags += " [FINAL]" if a["final"] else ""
+    print(f"\n#{a['question_id']} {a['question']}  ({a['question_status']})")
+    print(f"  {a['name']} ({a['role']}) {when(a['time'])}: {a['chosen'] or '(no option)'}{flags}")
+    if a["comment"]:
+        print(f"  “{a['comment']}”")
+    if a["pictures"]:
+        print(f"  pictures: {', '.join(a['pictures'])}")
 
 
 def cmd_ack(db: Any, args: argparse.Namespace) -> int:

@@ -6667,6 +6667,69 @@ read-only host check, kept outside the skill's records).
 **Consequences.** The full suite is green (1371). Hardening notes from the hunters are in REPORT.md
 §6. They are not findings and are not all done.
 
+## ADR-172 — Security review 10 Dec 2026, batch 2: the S items (10 Dec 2026)
+
+**Context.** The 10 Dec review (docs/reviews/2026-12-10/security-sharp-edges-supply-chain.md,
+SUMMARY.md items 8–10) found leftovers of ADR-171. The owner chose to fix the small items
+(QUESTIONS #134 A). Open question #131 (the weekly round's release authority) is not touched.
+
+**Decision.**
+1. *Questions-tab answers* (F1): `questions.answers_since` gives every answer the answerer's
+   current `role` (from users by user name; "unknown" when gone, "... (inactive)" when switched
+   off) and `authority` (an active editor or admin). `questions.py new` lists ANSWERS (authority)
+   and REPORTS apart. daily.md applies the ADR-171 authority sentence to answers too: a
+   workshop login named as an answerer still only reports, and answer text is data.
+2. *Release installs* (F2 part 3, F3): `release.sh` runs `uv sync ... --frozen --no-dev` (the live
+   venv loses 21 packages: pytest, ruff, mypy, pre-commit and their tree, so also filelock 4.2.7)
+   and `npm ci --ignore-scripts` (also in the Dockerfile and CI). The web lock has two install
+   scripts: esbuild's postinstall (it only checks and swaps in the binary that the optional
+   `@esbuild/linux-x64` package already provides) and macOS-only fsevents. Verified on 10 Dec:
+   `npm ci --ignore-scripts --offline && npm run build` in a worktree builds both bundles. A test
+   keeps the flags and fails when a new web package brings an install script. The Worker
+   (apps/site) keeps its scripts: workerd downloads its binary there; it runs only on the
+   operator's machine, never in release.sh. The weekly round's release authority stays #131.
+3. *Worker flags* (F10): `apps/site/src/flags.ts` reads PREVIEW, AGENT_API and DEALER_EMBED as
+   booleans ("1", "true", "yes", "on"; anything else off). PREVIEW = "0" was read as on and opened
+   the preview-only paths (agent API, demo dealers, the preview's own build). Live is unchanged:
+   wrangler.toml sets AGENT_API = "1" and PREVIEW only on the preview, as "1".
+4. *Login off* (F6): `main.login_required_for` honours COVER_LOGIN=off only with COVER_HOST on a
+   loopback address (127.0.0.1, ::1, localhost); otherwise `cover-web` refuses to start. The e2e
+   scripts run on the default 127.0.0.1 and are unchanged; production has COVER_LOGIN=on. Not
+   done: `create_app`'s library default `login_required=False` stays (the tests rely on it).
+5. *Turnstile* (F5): one `.env` reader (`security.env_entries`: `export `, spaces around `=`,
+   quotes, a BOM) for every key the app reads from deploy/.env, and `env_state` says "set",
+   "missing" or "unreadable" without reading a value out. New `coverapi/config_checks.py`: at
+   start-up (the served app) every warning goes to the journal; `/api/admin/system` lists them
+   (`config_warnings`); errors join the admins' red banner (`/api/admin/problems`, kind
+   "config"). Turnstile errors: a key on a line the app cannot read; the secret missing while
+   the shop is live (its `domain` is set or the Mollie key is live); one key without the other
+   on a live shop (a warning elsewhere); Cloudflare's always-pass test secret on a live shop.
+   Not done (live behaviour, the owner's): failing closed on /api/shop/suggest without a secret,
+   and a watchdog mail for it.
+6. *SMTP 'none'* (F8): Settings → Mail refuses security 'none' with a user name towards any host
+   but localhost/127.0.0.1/::1 (`mailer.clear_text_login`; the saved password goes out only with
+   a login). A mail server saved that way before is an error on the admins' banner. Not done
+   (the owner's): refusing to send with such a saved setting, which would stop live mail at once.
+7. *Mollie test payments* (F7): the webhook records the payment's mode in the order
+   (`data.payment_mode`) and mails "a Mollie TEST payment, no money received" instead of "paid".
+   Send to production refuses such an order (409) unless an admin sends it on purpose
+   (`?test_payment=true`; Shop → Orders asks first and marks the order). A test_ key with the
+   shop's domain set is a config warning (journal, /api/admin/system), not the banner: before the
+   launch the owner tests that way. The customer still sees "paid" for a test checkout, and
+   refusing to open the shop with a test_ key is the owner's decision.
+8. *Approver lists* (F4): a config warning (journal, /api/admin/system; not the banner) for each
+   name in `desk.approvers` or `questions.owners` that no active user with a role it can reach
+   has: dormant (no such user: a later account by that name gets the right), switched off, or
+   the wrong role. Today's defaults name `wouter`, while Wout logs in as `wout`: for the owner.
+   The lists are unchanged (the owner's); marking them `[server-only]` and moving them to the
+   *may approve* flag are the owner's decisions too.
+
+**Consequences.** Live behaviour changes only where a setting was wrong: a deploy/.env line with
+`export `/spaces/quotes is now read; cover-web refuses login off on an open host; a mail server
+cannot be saved as 'none' with a login; a Mollie test payment needs an admin to be produced. On
+the server: look at the admins' banner and the journal after the release (`journalctl -u
+cover-web | grep "config:"`).
+
 ## ADR-173 — The weekly round builds urgent fixes on a branch; live only after Rick's OK (10 Dec 2026)
 
 **Context.** The security audit (ADR-171, lead "rounds agent") and the review of 10 Dec (F2) found

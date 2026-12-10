@@ -6,6 +6,7 @@
 // AGENT_API = "1" in wrangler.toml (after the owner's go). Never cached at the edge (prices and
 // limits are per caller); no cookies either way (the API answers without them, CORS open).
 
+import { flag, isPreview } from "./flags.ts"; // ADR-172
 import type { Env } from "./worker.ts";
 
 export const AGENT = /^\/(api\/v2(\/|$)|mcp(\/|$)|llms-full\.txt$|measure(\/|$)|covers(\/|$))/;
@@ -14,7 +15,7 @@ const PAGES = /^\/(measure|covers)(\/|$)/; // pages: the studio serves them unde
 const HOP = ["cookie", "host", "x-link-key", "x-site-host", "x-client-ip", "cf-connecting-ip"];
 
 export function agentOn(env: Env): boolean {
-  return Boolean(env.PREVIEW) || env.AGENT_API === "1";
+  return isPreview(env) || flag(env.AGENT_API);
 }
 
 export async function agent(req: Request, url: URL, env: Env): Promise<Response> {
@@ -36,6 +37,6 @@ export async function agent(req: Request, url: URL, env: Env): Promise<Response>
   const out = new Response(res.body, res);
   out.headers.delete("set-cookie"); // the website never carries the studio's sessions
   out.headers.set("x-served-by", "cover-site");
-  if (env.PREVIEW) out.headers.set("x-robots-tag", "noindex, nofollow");
+  if (isPreview(env)) out.headers.set("x-robots-tag", "noindex, nofollow");
   return out;
 }

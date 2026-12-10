@@ -3,6 +3,7 @@ systemctl and curl: a failed restart or health check switches back to the releas
 itself, and says so; the first install of the service file is left to a person (only
 `sudo systemctl restart cover-web` works without a password) and nothing is changed."""
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -120,3 +121,22 @@ def test_rollback_goes_back_and_a_failed_rollback_returns_to_the_live_one(
     assert _live(rig) == "v1.1.0"
     r = _run(rig, "rollback")
     assert r.returncode == 0 and _live(rig) == "v1.0.0"
+
+
+def test_a_release_installs_production_dependencies_only_and_no_npm_install_scripts() -> None:
+    """Security review 10 Dec 2026 (F2, F3; ADR-172): the live venv has no dev group (pytest,
+    pre-commit and its filelock) and npm runs no package's install script as `dev`."""
+    text = (SCRIPTS / "release.sh").read_text()
+    syncs = [ln for ln in text.splitlines() if ln.strip().startswith("uv sync")]
+    assert syncs and all("--no-dev" in ln and "--frozen" in ln for ln in syncs)
+    npms = [ln for ln in text.splitlines() if "npm ci" in ln and not ln.lstrip().startswith("#")]
+    assert npms and all("--ignore-scripts" in ln for ln in npms)
+    # the web build works without them: only esbuild (binary from @esbuild/<platform>) and
+    # macOS-only fsevents carry one; a new package with an install script is a decision
+    lock = json.loads((SCRIPTS.parent / "apps" / "web" / "package-lock.json").read_text())
+    scripted = {
+        p.rsplit("node_modules/", 1)[-1]
+        for p, meta in lock["packages"].items()
+        if meta.get("hasInstallScript")
+    }
+    assert scripted <= {"esbuild", "fsevents"}, scripted

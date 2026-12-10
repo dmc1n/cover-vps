@@ -1466,11 +1466,20 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
             # paid: waiting for production until someone in the studio sends it (ADR-128); the
             # update takes an order only once, so a repeated webhook changes nothing
             new = WAITING_PRODUCTION if status == "paid" else status
+            # the payment's mode goes with the order: a Mollie test payment moved no money, and
+            # Send to production refuses it (security review 10 Dec 2026, F7; ADR-172)
+            mode = str(pay.get("mode") or "") if status == "paid" else ""
             with sqlite3.connect(auth.path) as db:
-                cur = db.execute("UPDATE orders SET status=?, updated=? WHERE mollie_id=? "
-                                 "AND status='awaiting_payment'",
-                                 (new, time.time(), pid))  # fmt: skip
-            if status == "paid" and cur.rowcount:
+                cur = db.execute("UPDATE orders SET status=?, updated=?, data=CASE WHEN ?='' "
+                                 "THEN data ELSE json_set(data, '$.payment_mode', ?) END "
+                                 "WHERE mollie_id=? AND status='awaiting_payment'",
+                                 (new, time.time(), mode, mode, pid))  # fmt: skip
+            if status == "paid" and cur.rowcount and mode == "test":
+                notify(f"Order {row[0]}: a Mollie TEST payment, no money received",
+                       f"Order {row[0]} was paid with a Mollie test payment (EUR {row[1]}): no "
+                       "money moved. Send to production refuses it; cancel it in Shop → Orders. "
+                       "A live shop needs a live_ Mollie key (Shop → Settings).")  # fmt: skip
+            elif status == "paid" and cur.rowcount:
                 notify(f"Order {row[0]} is paid: waiting for production",
                        f"Order {row[0]} is paid (EUR {row[1]}). It waits for production: Shop → "
                        "Orders or Work → Workshop, Send to production.")  # fmt: skip
@@ -1869,18 +1878,24 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
 
     app.state.shop_produce = produce  # a B2B order on account goes the same way (ADR-104)
 
-    def release(oid: int, who: str) -> str:
+    def release(oid: int, who: str, test_payment_ok: bool = False) -> str:
         """Send to production (ADR-128): marks the order released, once, then makes its cover.
         A second click finds it released and returns the same cover. A B2B line's outbox row is
         marked dispatched after the cover is made; a crash in between is picked up by the B2B
-        outbox's restart recovery, which drains released lines only."""
+        outbox's restart recovery, which drains released lines only. An order paid with a
+        Mollie test payment only with `test_payment_ok` (an admin's deliberate test, ADR-172)."""
         now = time.time()
         marks = ",".join("?" * len(RELEASABLE))
         with sqlite3.connect(auth.path) as db:
-            row = db.execute("SELECT status, released, model_id FROM orders WHERE id=?",
+            row = db.execute("SELECT status, released, model_id, "
+                             "json_extract(data, '$.payment_mode') FROM orders WHERE id=?",
                              (oid,)).fetchone()  # fmt: skip
             if row is None:
                 raise HTTPException(404, "no such order")
+            if row[1] is None and not row[2] and row[3] == "test" and not test_payment_ok:
+                raise HTTPException(409, f"order {oid} was paid with a Mollie TEST payment: no "
+                                    "money was received. Cancel it; an admin can still send it "
+                                    "to production as a test")  # fmt: skip
             if row[1] is None and not row[2]:
                 cur = db.execute(
                     f"UPDATE orders SET released=?, released_by=?, updated=? WHERE id=? "  # noqa: S608
@@ -1977,12 +1992,18 @@ def install(app: FastAPI, auth: Any, data: Path, jobs: Any, store: Any) -> None:
         return {"ok": True}
 
     @app.post("/api/admin/orders/{oid}/produce")
-    def order_produce(oid: int, request: Request) -> dict[str, Any]:
+    def order_produce(oid: int, request: Request, test_payment: bool = False) -> dict[str, Any]:
         """Send to production: someone in the studio decides when a paid order (or one on
-        account) is made (owner, 13 Oct 2026, question 86 b; ADR-128)."""
-        user = require(request, "edit")
-        model_id = release(oid, user.name or user.username)
-        auth.log(user, "order to production", {"order": oid, "model": model_id})
+        account) is made (owner, 13 Oct 2026, question 86 b; ADR-128). `test_payment`: an
+        admin sends an order paid in Mollie's test mode anyway (ADR-172)."""
+        user = require(request, "admin" if test_payment else "edit")
+        model_id = release(oid, user.name or user.username, test_payment)
+        detail = {
+            "order": oid,
+            "model": model_id,
+            **({"test_payment": True} if test_payment else {}),
+        }
+        auth.log(user, "order to production", detail)
         return {"model_id": model_id}
 
 

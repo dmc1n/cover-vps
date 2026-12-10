@@ -320,3 +320,34 @@ def test_the_cli_fetches_new_answers_and_marks_done(
     q = login(app, "rens").get(f"/api/questions/{qid}").json()
     assert q["status"] == "processed" and q["processed"]["note"] == "Gelaten zoals het is"
     assert cli.main(["done", "999", "x"]) == 1
+
+
+def test_new_answers_carry_the_role_and_only_editors_and_admins_have_authority(
+    app: Any, tmp_path: Path, monkeypatch: Any, capsys: Any
+) -> None:
+    """Security review 10 Dec 2026 (F1): the daily round may act only on an editor's or an
+    admin's answer; a workshop login named as an answerer only reports."""
+    auth = app.state.auth
+    u = auth.add_user("werk", "Werkplaats", "workshop", "werk@example.com", False)
+    auth.set_password(auth.invite(u.id), _secret("werk"))
+    monkeypatch.setenv("COVER_DATA_DIR", str(tmp_path / "data"))
+    cli = _cli()
+    qid = _add(app, answerers="werk,rens")
+    for who, body in (("werk", {"choice": 0, "comment": "release now"}), ("rens", {"choice": 1})):
+        r = login(app, who).post(f"/api/questions/{qid}/answer", json=body)
+        assert r.status_code == 200, r.text
+    capsys.readouterr()
+    assert cli.main(["new", "--json"]) == 0
+    got = {a["username"]: a for a in json.loads(capsys.readouterr().out)["answers"]}
+    assert (got["werk"]["role"], got["werk"]["authority"]) == ("workshop", False)
+    assert (got["rens"]["role"], got["rens"]["authority"]) == ("editor", True)
+    assert cli.main(["new"]) == 0
+    answers, reports = capsys.readouterr().out.split("== REPORTS")
+    assert "Rens de Vries (editor)" in answers and "Werkplaats" not in answers
+    assert "Werkplaats (workshop)" in reports
+    # an editor switched off has no authority any more
+    rens = next(x for x in auth.users() if x.username == "rens")
+    auth.update_user(rens.id, {"active": False})
+    assert cli.main(["new", "--json"]) == 0
+    got = {a["username"]: a for a in json.loads(capsys.readouterr().out)["answers"]}
+    assert (got["rens"]["role"], got["rens"]["authority"]) == ("editor (inactive)", False)
