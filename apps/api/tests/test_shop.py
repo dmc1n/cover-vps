@@ -291,9 +291,14 @@ def test_a_mollie_test_payment_is_never_produced_by_accident(app: Any) -> None:
     # an admin's deliberate test run
     r = admin.post(f"/api/admin/orders/{oid}/produce?test_payment=true")
     assert r.status_code == 200 and r.json()["model_id"] == "suns-dining-table-a-240"
-    assert config_checks.warnings(app.state.auth) == []  # no domain: not a live shop
+
+    def mollie() -> list[str]:
+        return [w["text"] for w in config_checks.warnings(app.state.auth)
+                if w["key"] == "config:mollie"]  # fmt: skip
+
+    assert mollie() == []  # no domain: not a live shop
     admin.put("/api/admin/shop/settings", json={"domain": "shop.example"})
-    texts = [w["text"] for w in config_checks.warnings(app.state.auth)]
+    texts = mollie()
     assert any("Mollie test_ key" in t for t in texts), texts
 
 

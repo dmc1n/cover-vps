@@ -6710,3 +6710,15 @@ SUMMARY.md items 8–10) found leftovers of ADR-171. The owner chose to fix the 
    shop's domain set is a config warning (journal, /api/admin/system), not the banner: before the
    launch the owner tests that way. The customer still sees "paid" for a test checkout, and
    refusing to open the shop with a test_ key is the owner's decision.
+8. *Approver lists* (F4): a config warning (journal, /api/admin/system; not the banner) for each
+   name in `desk.approvers` or `questions.owners` that no active user with a role it can reach
+   has: dormant (no such user: a later account by that name gets the right), switched off, or
+   the wrong role. Today's defaults name `wouter`, while Wout logs in as `wout`: for the owner.
+   The lists are unchanged (the owner's); marking them `[server-only]` and moving them to the
+   *may approve* flag are the owner's decisions too.
+
+**Consequences.** Live behaviour changes only where a setting was wrong: a deploy/.env line with
+`export `/spaces/quotes is now read; cover-web refuses login off on an open host; a mail server
+cannot be saved as 'none' with a login; a Mollie test payment needs an admin to be produced. On
+the server: look at the admins' banner and the journal after the release (`journalctl -u
+cover-web | grep "config:"`).

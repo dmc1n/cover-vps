@@ -67,6 +67,12 @@ def test_the_env_file_reads_the_usual_variants(env_file: Any) -> None:
     assert states == ("set", "missing", "unreadable")
 
 
+def _only(auth: Any, key: str) -> list[dict[str, str]]:
+    from coverapi import config_checks
+
+    return [w for w in config_checks.warnings(auth) if w["key"] == f"config:{key}"]
+
+
 def _app(tmp_path: Any, shop: dict[str, Any]) -> Any:
     from coverapi.main import create_app
 
@@ -82,29 +88,29 @@ def test_turnstile_off_on_a_live_shop_is_an_error_on_the_admins_banner(
     from fastapi.testclient import TestClient
 
     preview = _app(tmp_path / "a", {})
-    assert config_checks.warnings(preview.state.auth) == []  # not live, nothing set: quiet
+    assert _only(preview.state.auth, "turnstile") == []  # not live, nothing set: quiet
     app = _app(tmp_path / "b", {"domain": "shop.example"})
     c = TestClient(app)
-    [w] = c.get("/api/admin/system").json()["config_warnings"]
+    [w] = [w for w in c.get("/api/admin/system").json()["config_warnings"] if w["level"] == "error"]
     assert w["level"] == "error" and "TURNSTILE_SECRET_KEY is not set" in w["text"]
     [p] = c.get("/api/admin/problems").json()["problems"]
     assert p["kind"] == "config" and p["text"] == w["text"]
     # a line the app cannot read is said as such, never as "off" silently
     env_file.write_text("TURNSTILE_SECRET_KEY: 0x4AAAA\nTURNSTILE_SITE_KEY=0x4BBBB\n")
-    texts = [w["text"] for w in config_checks.warnings(app.state.auth)]
+    texts = [w["text"] for w in _only(app.state.auth, "turnstile")]
     assert any("cannot read" in t for t in texts), texts
     # both keys readable: nothing to say
     env_file.write_text("export TURNSTILE_SECRET_KEY = 0x4AAAA-secret\nTURNSTILE_SITE_KEY=0x4BB\n")
-    assert config_checks.warnings(app.state.auth) == []
+    assert _only(app.state.auth, "turnstile") == []
     assert c.get("/api/admin/problems").json() == {"problems": []}
     # one key only, on the preview: a warning, not on the banner
     env_file.write_text("TURNSTILE_SECRET_KEY=0x4AAAA-secret\n")
-    [w] = config_checks.warnings(preview.state.auth)
+    [w] = _only(preview.state.auth, "turnstile")
     assert w["level"] == "warning" and "TURNSTILE_SITE_KEY is not set" in w["text"]
     # Cloudflare's always-pass test secret on the live shop (the value itself never shown)
     secret = config_checks.TURNSTILE_TEST_PASS
     env_file.write_text(f"TURNSTILE_SECRET_KEY={secret}\nTURNSTILE_SITE_KEY=1x00000000000AA\n")
-    [w] = config_checks.warnings(app.state.auth)
+    [w] = _only(app.state.auth, "turnstile")
     assert "always-pass" in w["text"] and secret not in w["text"]
 
 
@@ -125,7 +131,6 @@ def test_smtp_none_with_a_login_is_refused_and_an_old_one_is_flagged(
     tmp_path: Any, env_file: Any
 ) -> None:
     """F8: security 'none' with a login sends the password in clear text; fine only locally."""
-    from coverapi import config_checks
     from fastapi.testclient import TestClient
 
     app = _app(tmp_path, {})
@@ -143,8 +148,37 @@ def test_smtp_none_with_a_login_is_refused_and_an_old_one_is_flagged(
     # switching the saved login to 'none' towards another host: refused (the password stays)
     remote = {"security": "none", "host": "mail.elsewhere.example"}
     assert c.put("/api/admin/mail", json=remote).status_code == 400
-    assert config_checks.warnings(app.state.auth) == []
+    assert _only(app.state.auth, "smtp") == []
     # one saved before the rule: on the admins' banner
     app.state.auth.set_setting("mail", {**ok, "security": "none"})
     [p] = c.get("/api/admin/problems").json()["problems"]
     assert "security 'none'" in p["text"] and "a-long-secret-1" not in p["text"]
+
+
+def test_unknown_approver_names_are_warned_about_never_changed(tmp_path: Any) -> None:
+    """F4: desk.approvers grants approval by user name; a name without an active editor or
+    admin is dormant (or useless). Warned in the journal and /api/admin/system only; the list
+    itself is the owner's (config/defaults.yaml)."""
+    from coverengine.params import Registry
+
+    app = _app(tmp_path, {})
+    auth = app.state.auth
+    names = {n.strip() for n in str(Registry.load(None).resolve()["desk.approvers"]).split(",")}
+    for name in sorted(names - {"wouter"}):
+        auth.add_user(name, name.title(), "editor", f"{name}@example.com", False)
+    auth.add_user("vic", "Vic", "viewer", "vic@example.com", False)
+    texts = [w["text"] for w in _only(auth, "approvers")]
+    if "wouter" in names:  # the stray alias in today's defaults (Wout logs in as wout)
+        assert any("desk.approvers names 'wouter': no user" in t for t in texts), texts
+    assert not any("'rens'" in t or "'rick'" in t for t in texts), texts
+    switched_off = next(u for u in auth.users() if u.username == "rens")
+    auth.update_user(switched_off.id, {"active": False})
+    texts = [w["text"] for w in _only(auth, "approvers")]
+    assert any("'rens': that user is switched off" in t for t in texts), texts
+    from fastapi.testclient import TestClient
+
+    c = TestClient(app)
+    assert c.get("/api/admin/problems").json() == {"problems": []}  # not the red banner
+    assert any(
+        w["key"] == "config:approvers" for w in c.get("/api/admin/system").json()["config_warnings"]
+    )

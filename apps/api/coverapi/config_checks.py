@@ -111,11 +111,40 @@ def mollie(auth: Any) -> list[dict[str, str]]:
     return [_w("mollie", WARNING, text)]
 
 
+def approvers(auth: Any) -> list[dict[str, str]]:
+    """F4: `desk.approvers` and `questions.owners` grant rights by user name. A name no active
+    editor or admin has is either dormant (a later account by that name gets the right
+    silently) or has no effect; say which, never change the list (it is the owner's)."""
+    from coverengine.params import Registry
+
+    p = Registry.load(None).resolve()
+    users = {u.username.lower(): u for u in auth.users()}
+    out = []
+    # the roles each list can reach (desk.approver; questions.is_owner refuses the workshop only)
+    reach = {"desk.approvers": ("admin", "editor"),
+             "questions.owners": ("admin", "editor", "viewer")}  # fmt: skip
+    for key, roles in reach.items():
+        for name in sorted({n.strip().lower() for n in str(p[key]).split(",") if n.strip()}):
+            u = users.get(name)
+            if u is None:
+                why = "no user has that name: a user created with it later gets the right"
+            elif not u.active:
+                why = "that user is switched off"
+            elif u.role not in roles:
+                why = f"that user is a {u.role}, who never gets it"
+            else:
+                continue
+            out.append(
+                _w("approvers", WARNING, f"{key} names {name!r}: {why} (config/defaults.yaml)")
+            )
+    return out
+
+
 def _w(key: str, level: str, text: str) -> dict[str, str]:
     return {"key": f"config:{key}", "level": level, "text": text}
 
 
-CHECKS = (turnstile, smtp, mollie)
+CHECKS = (turnstile, smtp, mollie, approvers)
 
 
 def warnings(auth: Any) -> list[dict[str, str]]:
