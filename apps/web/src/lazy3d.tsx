@@ -7,6 +7,9 @@ import { lazy, Suspense, type ComponentProps } from "react";
 const ViewerImpl = lazy(() =>
   import("./Viewer").then((m) => ({ default: m.Viewer })),
 );
+const ZipSet3DImpl = lazy(() =>
+  import("./ZipSet3D").then((m) => ({ default: m.ZipSet3D })),
+);
 const ConfigureImpl = lazy(() => import("./Configure"));
 const SceneImpl = lazy(() =>
   import("./shop/Scene").then((m) => ({ default: m.Scene })),
@@ -27,6 +30,7 @@ export function Loading3D({ className = "" }: { className?: string }) {
 }
 
 type ViewerProps = ComponentProps<typeof import("./Viewer").Viewer>;
+type ZipSet3DProps = ComponentProps<typeof import("./ZipSet3D").ZipSet3D>;
 type SceneProps = ComponentProps<typeof import("./shop/Scene").Scene>;
 
 export function Viewer(props: ViewerProps) {
@@ -49,6 +53,15 @@ export function Scene(props: SceneProps) {
   return (
     <Suspense fallback={<Loading3D />}>
       <SceneImpl {...props} />
+    </Suspense>
+  );
+}
+
+/** A zip set in 3D: each member's furniture and own cover, as placed (ADR-181). */
+export function ZipSet3D(props: ZipSet3DProps) {
+  return (
+    <Suspense fallback={<Loading3D className="viewer" />}>
+      <ZipSet3DImpl {...props} />
     </Suspense>
   );
 }

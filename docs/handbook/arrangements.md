@@ -118,6 +118,17 @@ metre, one slider per open side and the minutes to sew it in.
    **Parts and price** then lists the double zippers (metres, sliders, minutes) and the set's
    price per price list: the covers' own prices plus the double zippers at that list's markup.
 
+6. **3D** (next to **Plan**, above the plan) shows the set as it will stand: each cover's own
+   furniture and its own pieces, placed exactly as in the plan, with the double zippers as green
+   tapes up the joint, over the top and down (red when they do not fit), and each free open
+   side's own zipper in amber. The zippers follow each open side's real seams on the cover
+   (ADR-180), so a curved or sloping wall shows its own shape. **Show ▾** works as on a cover's
+   3D tab: Furniture, Cover surface, Panels, Draped cover (off at first: the drape is a
+   simulation and may be older than the pieces), Double zippers, Free open sides, Numbers and
+   **See-through cover**. Drag to turn, scroll to zoom, right-drag to move. The 3D follows the
+   plan: move a cover and the 3D shows it there. A viewer sees a saved set as it was saved.
+   The same view is on the Desk card of every cover in a saved set: **Zip set in 3D** (ADR-181).
+
 A zip set has no cutting file of its own and does not go to the Desk: each cover is approved at
 the Desk as usual, and the double zippers are bought, not cut. It is not listed in All covers.
 

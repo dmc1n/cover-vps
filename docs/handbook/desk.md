@@ -356,3 +356,12 @@ snijbestand en de kostprijs tellen (de randen van de wand naar zijn buren). **Zi
 balk boven het 3D-beeld (of Show ▾ → **Zippers**) zet ze uit en aan; standaard staan ze aan.
 Kijkers en de werkplaats zien ze ook: het is geen snijbestand.
 
+### De hele ritsset in 3D (ADR-181)
+
+Zit de hoes in een opgeslagen ritsset (Arrangements → Zip set), dan staat boven het 3D-beeld
+naast **Cover** een knop **Zip set in 3D** (bij meer sets: één knop per set, met zijn naam).
+Die toont alle hoezen van de set samen, geplaatst zoals in het plan, met de dubbele ritsen
+ertussen in groen (rood als ze niet passen) en de vrije open zijden met hun eigen rits in
+oranje. **Cover** zet het beeld terug op deze ene hoes. De link onder het beeld opent de set
+op de pagina Arrangements (Plan | 3D). Kijkers en de werkplaats zien het ook.
+

@@ -6780,3 +6780,39 @@ side (ADR-169) showed only in the Zip set panel's laid-open picture and the cost
 length the seams' 3D length, its mates, determinism, zippers.json from finished.json or from the
 pieces); apps/api/tests/test_zip_sets.py (zippers.json for editors, viewers and the workshop, not
 listed without openings, finished.json still closed to viewers); apps/web/e2e/zip_3d.py.
+
+## ADR-181 — The whole zip set in 3D, on Arrangements and on the Desk card (10 Dec 2026)
+
+**Context.** Rick's second step (10 Dec 2026): the Desk card of a cover in a zip set should show
+the set's members together with the double zippers between them. Branch ai/zip-3d (e4c4c0f, 4
+Dec) had built a zip set's 3D on Arrangements but was never merged; main has since gained
+multi-group zip sets (ADR-169 changes), set families (ADR-170), the Desk zip panel and the
+security fixes (ADR-171, ADR-172). Its ideas were re-applied on current main, not merged.
+
+**Decision.**
+- `arrange.zip_scene` (ported): per member its files and one 4x4 that places every GLB it has
+  (`scene_matrix` = glTF→mm, `plan_matrix` (new: the plan's own placing, mirror, turn, move,
+  ground) and mm→view; tested at 0/90/233.5 degrees and mirrored). The double zippers and the
+  free open sides now follow each open side's own 3D run (ADR-180's `run_3d_mm`, read through
+  `connect.zippers_doc(write=False)`, placed with the member's `plan_matrix`): the branch's
+  "better later" (the zipper along the 3D panel edge instead of the profile stood upright). The
+  upright profile stays as the fallback for a cover without 3D pieces. Runs are returned in the
+  plan's mm (`run_mm`), the browser converts.
+- Routes: POST /api/arrangements/zip3d (as placed now; editors, like /zip), GET
+  /api/arrangements/<id>/zip3d (a saved set) and GET /api/models/<id>/zip-sets (`zip_sets_of`:
+  the saved zip sets a cover is in). The two GETs are on the workshop's allow-list
+  (coverapi/security.py): they hold model ids, places and run lines, no prices and no outlines,
+  and the workshop reads the Desk card where the view sits.
+- Web: ZipSet3D.tsx (through lazy3d.tsx; view3d.ts the shared look, zippers3d.ts the tapes):
+  Show ▾ as on a cover's 3D plus See-through cover; the panels are shown and the draped cover is
+  a layer that starts off (a simulation, maybe older than the pieces the zippers lie on). On
+  Arrangements a zip set has Plan | 3D. On the Desk card (DeskZip3D.tsx, the only change in
+  Desk.tsx is its "Our cover" figure) a cover with open sides asks for its saved sets; each gets
+  a **Zip set in 3D** button beside **Cover**; one WebGL view at a time.
+- Viewer.tsx was not moved onto view3d.ts (the branch did): fewer changes to a file other work
+  touches; the duplicate is a few lines of lights and framing.
+
+**Tests.** engine/tests/test_arrange_zip.py (scene matrix, profile fallback, the 3D run placed,
+the sets a cover is in), apps/api/tests/test_zip_sets.py (zip3d placement and roles, saved set
+for viewer and workshop, zip-sets), apps/api/tests/test_web_ipad.py (lost context, lazy three),
+apps/web/e2e/zip_3d.py (Desk card, Arrangements, roles, screenshots).

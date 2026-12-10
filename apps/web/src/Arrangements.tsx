@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, jobFinished, type Job, type ModelBrief } from "./api";
 import { arrangementHref, deskHref, isEditor, modelHref } from "./nav";
 import { useSession } from "./Session";
+import { ZipSet3D } from "./lazy3d";
 
 interface Member {
   model_id: string;
@@ -390,6 +391,8 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
   const [cands, setCands] = useState<ZipCandidates | null>(null);
   const [finding, setFinding] = useState(false); // the search box has the focus
   const [setPrice, setSetPrice] = useState<SetPrice | null>(null);
+  // a zip set seen from above (the plan) or in 3D: each member's own cover (ADR-181)
+  const [look, setLook] = useState<"plan" | "3d">("plan");
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{
     i: number;
@@ -967,8 +970,48 @@ export function Arrangements({ openId }: { openId?: string | null } = {}) {
             <Info label="About the arrangement view">
               seen from above, the front at the bottom
             </Info>
+            {kind === "zip" && members.length > 0 && (
+              <span
+                className="seg arrange-look"
+                role="group"
+                aria-label="Plan or 3D"
+              >
+                <button
+                  type="button"
+                  className={look === "plan" ? "on" : ""}
+                  aria-pressed={look === "plan"}
+                  title="The members seen from above: drag to place them"
+                  data-testid="arr-look-plan"
+                  onClick={() => setLook("plan")}
+                >
+                  <Icon name="arrangements" /> Plan
+                </button>
+                <button
+                  type="button"
+                  className={look === "3d" ? "on" : ""}
+                  aria-pressed={look === "3d"}
+                  title="The zip set in 3D: each member's furniture and its own cover, as placed, with the double zippers"
+                  data-testid="arr-look-3d"
+                  onClick={() => setLook("3d")}
+                >
+                  <Icon name="3d" /> 3D
+                </button>
+              </span>
+            )}
           </div>
+          {kind === "zip" && look === "3d" && members.length > 0 && (
+            <ZipSet3D
+              members={members}
+              saved={!editor && editing ? editing : null}
+              colours={COLOURS}
+            />
+          )}
           <svg
+            style={
+              kind === "zip" && look === "3d" && members.length > 0
+                ? { display: "none" }
+                : undefined
+            }
             ref={svgRef}
             viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
             onPointerMove={(e) => {

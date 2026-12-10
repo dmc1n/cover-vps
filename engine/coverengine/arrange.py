@@ -761,3 +761,170 @@ def write_zip(models: Path, model_id: str, name: str, members: list[Member],
     out.mkdir(parents=True, exist_ok=True)
     save(out, doc)
     return doc
+
+
+# ---- a zip set in 3D (owner, 4 Dec 2026; Rick, 10 Dec 2026; ADR-181) ------------------------
+#
+# "hoe moeten we anders weten hoe het er 3d uitziet": a zip set builds no model of its own, so
+# its 3D view shows each member's own furniture and cover, each moved where the plan puts it,
+# and the double zippers along the joints. Every GLB a model has (model.glb, preview.glb,
+# panels.glb, drape.glb) is in the same frame: glTF, metres, Y up, the canonical model's mm Z up
+# under it. One 4x4 per member therefore places all of them. The zippers run along each open
+# side's own 3D run (finished.json `run_3d_mm`, ADR-180), placed with the same map.
+
+COVER_FILES = ("panels.glb", "drape.glb", "preview.glb")  # what may show of a member's cover
+SCENE_FILES = ("model.glb", *COVER_FILES)
+LABEL_ABOVE_MM = 150.0  # param-ok: layout, a member's number this far above its furniture
+MATRIX_DECIMALS = 6  # param-ok: the 4x4's entries (metres) to a thousandth of a mm
+HEM_END_MM = 0.5  # param-ok: the profile's hem ends where its length reaches hem_mm less this
+
+
+def _ground(models: Path, model_id: str) -> tuple[Any, float]:
+    """The model's plan box middle (as `_model_centre`) and its lowest point (mm), which
+    `furniture` takes off so it stands on the ground."""
+    loaded = trimesh.load(models / model_id / "model.glb", force="mesh")
+    if not isinstance(loaded, trimesh.Trimesh) or not len(loaded.vertices):
+        raise CoverError(f"{model_id}: its furniture is empty")
+    v = np.asarray(loaded.vertices, dtype=np.float64) * M_TO_MM
+    xy = np.column_stack([v[:, 0], -v[:, 2]])
+    return (xy.min(axis=0) + xy.max(axis=0)) / 2, float(v[:, 1].min())
+
+
+def plan_matrix(mesh: trimesh.Trimesh, m: Member, centre: Any, zmin: float) -> Any:
+    """The 4x4 that takes a point of the member's own model (mm, Z up) to its place in the zip
+    set's plan (mm, Z up), as `placed` and `_placing` put it: mirrored, turned, moved."""
+    xf = _placing(mesh, m)
+    a = math.radians(m.rot_deg)
+    rot = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
+    lin = rot @ np.diag([-1.0 if m.mirror else 1.0, 1.0])  # mirror first, then turn
+    shift = np.asarray(xf(np.zeros(2)))
+    plan = np.eye(4)
+    plan[:2, :2] = lin
+    plan[:2, 3] = shift - lin @ np.asarray(centre, dtype=np.float64)
+    plan[2, 3] = -zmin
+    return plan
+
+
+def scene_matrix(mesh: trimesh.Trimesh, m: Member, centre: Any, zmin: float) -> Any:
+    """The 4x4 that takes a member's own GLB (metres, Y up) to its place in the zip set's 3D
+    view (metres, Y up): glTF to mm, `plan_matrix`, mm to the view."""
+    gltf_to_mm = np.array([[M_TO_MM, 0, 0, 0], [0, 0, -M_TO_MM, 0], [0, M_TO_MM, 0, 0],
+                           [0, 0, 0, 1]])  # fmt: skip
+    mm_to_view = np.array([[1 / M_TO_MM, 0, 0, 0], [0, 0, 1 / M_TO_MM, 0],
+                           [0, -1 / M_TO_MM, 0, 0], [0, 0, 0, 1]])  # fmt: skip
+    return mm_to_view @ plan_matrix(mesh, m, centre, zmin) @ gltf_to_mm
+
+
+def hem_height(models: Path, model_id: str) -> float:
+    """The cover's hem above the model's ground (hull.json), 0 when not known."""
+    try:
+        doc = json.loads((models / model_id / "hull.json").read_text(encoding="utf-8"))
+        return float((doc.get("hem") or {}).get("height_mm") or 0.0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0.0
+
+
+def profile_line(p: PlacedSide, hem_z: float) -> list[list[float]]:
+    """An open side's zipper run in the plan (mm, Z up) without its 3D run: its profile's run
+    (everything but the hem) stood up on the hem line from p.a to p.b, as a wall stands on
+    its hem; a hem curved in plan is drawn on its chord. Only for a cover whose 3D pieces are
+    not at hand (ADR-180 gives the run itself)."""
+    from coverengine import connect
+
+    o = p.opening
+    prof = connect.seen_from_outside(o, p.mirror)
+    hem = float(o["hem_mm"]) or 1.0
+    # the profile is hem first (hem_mm long), then the run back to its start
+    seg = np.linalg.norm(np.diff(np.asarray(o["profile_mm"], dtype=np.float64), axis=0), axis=1)
+    acc = np.concatenate([[0.0], np.cumsum(seg)])
+    end = int(np.searchsorted(acc, hem - HEM_END_MM))
+    run = np.vstack([prof[end:], prof[:1]])
+    u = (np.asarray(p.b) - np.asarray(p.a)) / hem  # the flat hem's mm onto the plan's chord
+    return [[round(float(v), 1) for v in (*(np.asarray(p.a) + u * x), hem_z + y)]
+            for x, y in run]  # fmt: skip
+
+
+def _runs_of(models: Path, model_id: str) -> dict[str, list[list[float]]]:
+    """A model's open sides' 3D runs by piece (zippers.json's, never written here: the GET of a
+    saved set stays read-only)."""
+    from coverengine import connect
+
+    doc = connect.zippers_doc(models / model_id, write=False) or {}
+    return {z["piece"]: z["run_3d_mm"] for z in doc.get("zippers") or []}
+
+
+def zip_scene(models: Path, members: list[Member], params: Any) -> dict[str, Any]:
+    """A zip set as its 3D view shows it: per member its files (furniture and whichever cover
+    files it has), the 4x4 that places them (row by row, the view's frame: metres, Y up) and
+    where its number goes (`label_mm`); per connection the double zipper's run along the joint
+    and per free open side its own zipper's run (`run_mm`, the plan's mm, Z up): each open
+    side's 3D run (ADR-180) placed as its member, else its profile stood up on its hem line."""
+    made = zip_connections(models, members, params)
+    cache: dict[str, Any] = {}
+    placed_sides = {(p.member, p.piece): p for p in placed_openings(models, members, cache)}
+    out = []
+    plans: list[Any] = []
+    ground: dict[str, tuple[Any, float]] = {}
+    runs: dict[str, dict[str, list[list[float]]]] = {}
+    for k, m in enumerate(members):
+        if m.model_id not in cache:
+            cache[m.model_id] = (furniture(models, m.model_id),
+                                 _model_centre(models, m.model_id))  # fmt: skip
+        if m.model_id not in ground:
+            ground[m.model_id] = _ground(models, m.model_id)
+            runs[m.model_id] = _runs_of(models, m.model_id)
+        mesh = cache[m.model_id][0]
+        centre, zmin = ground[m.model_id]
+        plans.append(plan_matrix(mesh, m, centre, zmin))
+        d = models / m.model_id
+        files = [f for f in SCENE_FILES if (d / f).is_file()]
+        mat = scene_matrix(mesh, m, centre, zmin)
+        label = [m.x_mm, m.y_mm, float(mesh.extents[2]) + LABEL_ABOVE_MM]
+        out.append({"member": k, "model_id": m.model_id, "files": files,
+                    "stamp": int(max((d / f).stat().st_mtime for f in files)) if files else 0,
+                    "matrix": [round(float(x), MATRIX_DECIMALS) for x in mat.ravel()],
+                    "label_mm": [round(float(v), 1) for v in label]})  # fmt: skip
+
+    def line(member: int, piece: str) -> list[list[float]]:
+        model_id = members[member].model_id
+        run = runs[model_id].get(piece)
+        if run:
+            pts = np.asarray(run, dtype=np.float64)
+            moved = pts @ plans[member][:3, :3].T + plans[member][:3, 3]
+            return [[round(float(v), 1) for v in q] for q in moved]
+        zmin = ground[model_id][1]
+        return profile_line(placed_sides[(member, piece)], hem_height(models, model_id) - zmin)
+
+    zips = []
+    for c in made["connections"]:
+        zips.append({"id": c["id"], "a": c["a"]["member"], "b": c["b"]["member"],
+                     "refused": c.get("refused"), "length_mm": c.get("length_mm"),
+                     "run_mm": line(c["a"]["member"], c["a"]["piece"])})  # fmt: skip
+    free = [{"member": s["member"], "piece": s["piece"], "run_mm": line(s["member"], s["piece"])}
+            for s in made["open_sides"] if not s["connected"]]  # fmt: skip
+    return {"members": out, "zippers": zips, "open_sides": free}
+
+
+def zip_sets_of(models: Path, model_id: str) -> list[dict[str, Any]]:
+    """The saved zip sets a cover is a member of (its Desk card's "Zip set in 3D"), in id
+    order: id, name, family, the members as placed and how many connections."""
+    out = []
+    for f in sorted(models.glob(f"*/{ARRANGEMENT_JSON}")):
+        try:
+            doc = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, dict) or kind_of(doc) != "zip":
+            continue
+        members = [
+            Member.of(m)
+            for m in doc.get("members") or []
+            if isinstance(m, dict) and m.get("model_id")
+        ]
+        if not any(m.model_id == model_id for m in members):
+            continue
+        out.append({"id": f.parent.name, "name": str(doc.get("name") or f.parent.name),
+                    "family": str(doc.get("family") or ""),
+                    "members": [asdict(m) for m in members],
+                    "connections": len(doc.get("connections") or [])})  # fmt: skip
+    return out

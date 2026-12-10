@@ -9,8 +9,15 @@ model in de desk laten zien"; ADR-180), in Chromium with WebGL (SwiftShader).
    Vic (a viewer) and bench (the workshop) see them on the card too; finished.json stays closed
    to the viewer (to the workshop until the Desk approved the cut). A cover without open sides
    (COVER_E2E_PLAIN) has no Zippers control.
-2. Screenshots of the Desk card's 3D with its zippers at 1440 px and an iPad (820 px, touch),
-   light and dark.
+2. The whole zip set in 3D (ADR-181). Vera builds a 3x zip set of the cover through the API as
+   the Arrangements page does (each new member clicked on against a free open side) and saves
+   it. On the cover's Desk card, **Zip set in 3D** (one button per saved set) shows the set's
+   members placed together: every member's files load, two double zippers are drawn, the canvas
+   is not blank; **Cover** brings our cover back with its own zippers. On Arrangements the saved
+   set's **3D** shows the same; back to **Plan** lets the WebGL renderer go. Vic (a viewer) and
+   bench (the workshop) open the set's 3D from the Desk card (GET …/zip3d).
+3. Screenshots of the Desk card's 3D with its zippers and with its zip set at 1440 px and an
+   iPad (820 px, touch), light and dark.
 
 Run against a running studio with a scratch data copy (never the live data) holding the cover
 with open sides, one without, and the users vera (editor), vic (viewer) and bench (workshop),
@@ -140,7 +147,97 @@ async def own_zippers(browser: Browser) -> None:
         await page.context.close()
 
 
-async def shots(browser: Browser) -> None:
+async def make_set(page: Page, n: int, name: str) -> str:
+    """A zip set of n copies of MODEL, each clicked on as the page's Add does; saved."""
+    members: list[dict[str, Any]] = [{"model_id": MODEL}]
+    for k in range(1, n):
+        members.append({"model_id": MODEL, "x_mm": 1500.0 * k, "y_mm": 0.0})
+        r = await page.request.post(
+            f"{URL}/api/arrangements/zip", data={"members": members, "attach": k}
+        )
+        assert r.ok, (r.status, await r.text())
+        members[k] = (await r.json())["member"]
+    r = await page.request.post(
+        f"{URL}/api/arrangements", data={"name": name, "kind": "zip", "members": members}
+    )
+    assert r.ok, (r.status, await r.text())
+    got = await r.json()
+    assert len(got["connectors"]) == n - 1, got
+    return str(got["model_id"])
+
+
+async def set_ready(page: Page, zippers: int) -> dict[str, Any]:
+    """The zip set's 3D once every member's files are in, with `zippers` double zippers."""
+    canvas = page.get_by_test_id("zip-3d-canvas")
+    await expect(canvas).to_be_visible()
+    await page.wait_for_function(
+        """() => {
+          const c = document.querySelector('[data-testid="zip-3d-canvas"]');
+          const s = c && c.zipSet && c.zipSet();
+          return s && s.pending === 0 && s.loaded > 0;
+        }""",
+        timeout=SLOW,
+    )
+    state: dict[str, Any] = await canvas.evaluate("c => c.zipSet()")
+    assert state["zippers"] == zippers, state
+    await expect(page.get_by_test_id("zip-3d-facts")).to_contain_text(f"{zippers} double zipper")
+    png = await canvas.screenshot()
+    assert len(png) > 20_000, f"the 3D canvas looks empty ({len(png)} bytes)"
+    return state
+
+
+async def desk_set(page: Page, name: str) -> None:
+    """The Desk card's Zip set in 3D for the set `name`: its button, or with several saved sets
+    its entry in the list."""
+    await page.goto(f"{URL}/#/work/desk/{MODEL}")
+    await expect(page.locator(".d-3d .viewer canvas[data-loaded]")).to_be_visible()
+    sets = page.get_by_test_id("d-3d-sets")
+    one = page.get_by_role("button", name=f"Zip set in 3D: {name}")
+    await expect(sets.or_(one)).to_be_visible()
+    if await sets.count():
+        await sets.select_option(label=next(
+            t for t in await sets.locator("option").all_inner_texts() if t.startswith(name)
+        ))  # fmt: skip
+    else:
+        await one.click()
+
+
+async def whole_set(browser: Browser) -> str:
+    page, errors = await as_user(browser, "vera")
+    name = f"Zip 3D arc {os.urandom(2).hex()}"  # a second run on the same copy
+    three = await make_set(page, 3, name)
+    await desk_set(page, name)
+    state = await set_ready(page, 2)
+    assert state["members"] == 3, state
+    await expect(page.locator(".d-3d figcaption")).to_contain_text("Zip set in 3D")
+    await expect(page.locator(".d-zip3d-foot a")).to_have_text(name)
+    # back to our cover: its own zippers again, one WebGL view at a time
+    await page.get_by_test_id("d-3d-cover").click()
+    await expect(page.get_by_test_id("zip-3d-canvas")).to_have_count(0)
+    n = len(await zippers_of(page, MODEL))
+    await viewer_ready(page, ".d-3d", n)
+    # Arrangements → the saved set → 3D, then Plan lets the renderer go
+    await page.goto(f"{URL}/#/covers/arrangements/{three}")
+    await page.get_by_test_id("arr-look-3d").click()
+    await set_ready(page, 2)
+    await page.get_by_test_id("arr-look-plan").click()
+    await expect(page.get_by_test_id("zip-3d-canvas")).to_have_count(0)
+    renderers = await page.evaluate("() => window.__three ? window.__three.renderers : 0")
+    assert renderers == 0, f"{renderers} WebGL renderers left after closing the 3D"
+    assert not errors, errors
+    await page.context.close()
+    for who in ("vic", "bench"):
+        page, errors = await as_user(browser, who)
+        await desk_set(page, name)
+        await set_ready(page, 2)
+        assert not errors, (who, errors)
+        print(f"{who}: the zip set in 3D on the Desk card")
+        await page.context.close()
+    print(f"whole set: {three} (3 covers, 2 double zippers) on the Desk card and Arrangements")
+    return name
+
+
+async def shots(browser: Browser, name: str) -> None:
     n = 0
     for width in (1440, 820):
         for scheme in ("light", "dark"):
@@ -154,9 +251,13 @@ async def shots(browser: Browser) -> None:
             await fig.scroll_into_view_if_needed()
             await fig.screenshot(path=f"{SHOTS}/desk-zippers-{width}-{scheme}.png")
             await page.screenshot(path=f"{SHOTS}/desk-card-{width}-{scheme}.png")
+            await desk_set(page, name)
+            await set_ready(page, 2)
+            await page.wait_for_timeout(1500)
+            await fig.screenshot(path=f"{SHOTS}/desk-zipset-{width}-{scheme}.png")
             assert not errors, errors
             await page.context.close()
-    print("screenshots: desk-zippers-{1440,820}-{light,dark}.png")
+    print("screenshots: desk-{zippers,zipset}-{1440,820}-{light,dark}.png")
 
 
 async def main() -> None:
@@ -165,7 +266,8 @@ async def main() -> None:
     async with async_playwright() as p:
         browser = await p.chromium.launch(args=GL_ARGS)
         await own_zippers(browser)
-        await shots(browser)
+        name = await whole_set(browser)
+        await shots(browser, name)
         await browser.close()
     print("zip_3d: OK")
 

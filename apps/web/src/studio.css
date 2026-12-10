@@ -1829,6 +1829,36 @@ main:has(.desk) {
 }
 
 /* after sewing: measured against the check list (ADR-111) */
+/* the Desk card's 3D: our cover or its zip set (ADR-181) */
+.d-split .d-3d figcaption {
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.d-3d-title {
+  white-space: nowrap;
+}
+.d-split figcaption .d-3d-look {
+  text-transform: none;
+  letter-spacing: 0;
+  flex-wrap: wrap;
+}
+.d-3d-sets {
+  text-transform: none;
+  letter-spacing: 0;
+  max-width: 100%;
+}
+.d-zip3d {
+  display: flex;
+  flex-direction: column;
+}
+.d-zip3d-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 16px 12px;
+  font-size: 13px;
+}
 .d-split figcaption .d-link {
   text-transform: none;
   letter-spacing: 0;
@@ -3680,7 +3710,7 @@ fieldset.card legend {
     grid-template-columns: 1fr;
   }
 }
-.arrange-plan svg {
+.arrange-plan > svg {
   width: 100%;
   height: 520px;
   touch-action: none;
@@ -3913,6 +3943,17 @@ fieldset.card legend {
 }
 .arrange-size {
   margin-bottom: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+/* a zip set: Plan or 3D (ADR-181); the 3D view is the cover's (Viewer) look */
+.arrange-look {
+  margin-left: auto;
+}
+.zip-3d .canvas {
+  height: 520px;
 }
 .arrange-side ol {
   padding-left: 18px;

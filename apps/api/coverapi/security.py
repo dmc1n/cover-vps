@@ -63,7 +63,8 @@ WORKSHOP_READ = re.compile(
     r"^/api/(?:auth/me|desk|workshop|questions|questions/count|questions/\d+"
     r"|questions/\d+/pictures/[^/]+|desk/" + _MODEL + r"(?:/page/\d+|/correct)?"
     r"|models|models/" + _MODEL + r"(?:/(?:files/.+|revisions/\d+/[^/]+|approved/[^/]+"
-    r"|sizes|measure\.json|checkpoints|cutview(?:\.svg|/diff)?))?|jobs/[a-z0-9]+)$"
+    r"|sizes|measure\.json|checkpoints|cutview(?:\.svg|/diff)?|zip-sets))?|jobs/[a-z0-9]+"
+    r"|arrangements/" + _MODEL + r"/zip3d)$"
 )
 WORKSHOP_WRITE = re.compile(
     r"^/api/(?:auth/(?:logout|password)|desk/" + _MODEL + r"|desk/" + _MODEL + r"/pictures"

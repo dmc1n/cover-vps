@@ -902,3 +902,70 @@ def test_each_open_sides_zipper_in_3d_for_viewers_and_the_workshop(
     # offered: only an export with open sides lists it
     shutil.copy(models / "plain/zippers.json", models / "plain-y/zippers.json")
     assert "zippers.json" not in vic.get("/api/models/plain-y").json()["files"]
+
+
+def test_a_zip_set_in_3d_places_each_cover_as_the_plan_does(app: Any, tmp_path: Path) -> None:
+    """POST /api/arrangements/zip3d (ADR-181): each member's furniture and cover files with the
+    4x4 that places them; a member turned and mirrored lands where the plan says (its open
+    side's hem line on the plan's), the double zipper on the joint along the open side's own
+    3D run (ADR-180), up the wall to the top and down."""
+    vera, vic, bench = login(app, "vera"), login(app, "vic"), login(app, "bench")
+    models = tmp_path / "data/models"
+    _family(tmp_path, "box-z", ["box"])
+    d = models / "box-z"
+    (d / "panels.glb").write_bytes((d / "model.glb").read_bytes())  # a cover to show
+    members = [{"model_id": "box-z"},
+               {"model_id": "box-z", "x_mm": 400, "y_mm": -1500, "rot_deg": 90,
+                "mirror": True}]  # fmt: skip
+    snapped = vera.post("/api/arrangements/zip", json={"members": members, "attach": 1})
+    assert snapped.status_code == 200, snapped.text
+    members[1] = snapped.json()["member"]
+    assert members[1]["mirror"] is True
+    r = vera.post("/api/arrangements/zip3d", json={"members": members})
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert [m["files"] for m in got["members"]] == [["model.glb", "panels.glb"]] * 2
+    m1 = np.asarray(got["members"][1]["matrix"]).reshape(4, 4)
+    plan = vera.post("/api/arrangements/zip", json={"members": members}).json()
+    side = {(s["member"], s["piece"]): s for s in plan["open_sides"]}
+    # box-z's skirt-left hem line, in its own GLB (metres, Y up), through member 1's 4x4
+    x0, y0, y1 = -W / 2 - C, -D / 2 - C, D / 2 + C
+    s = side[(1, "skirt-left")]
+    for (x, y), want in (((x0, y1), "b"), ((x0, y0), "a")):  # mirrored: the line runs back
+        p = m1 @ np.array([x / 1000, 0.0, -y / 1000, 1.0])
+        assert [p[0] * 1000, -p[2] * 1000] == pytest.approx(s[want], abs=0.2)
+        assert p[1] == pytest.approx(0.0, abs=1e-9)
+    top = m1 @ np.array([0.0, H / 1000, 0.0, 1.0])  # the turn keeps it upright
+    assert top[1] == pytest.approx(H / 1000)
+    [z] = got["zippers"]
+    c = plan["connections"][0]
+    run = np.asarray(z["run_mm"])
+    ends = {tuple(np.round(run[0][:2])), tuple(np.round(run[-1][:2]))}
+    assert ends == {tuple(np.round([c["a"]["x_mm"], c["a"]["y_mm"]])),
+                    tuple(np.round([c["b"]["x_mm"], c["b"]["y_mm"]]))}  # fmt: skip
+    assert run[:, 2].max() == pytest.approx(H) and run[0][2] == pytest.approx(0.0)
+    assert len(run) > 4  # the 3D run's points, not the profile's four corners
+    # each member's other open side (skirt-right) is not among the 3D pieces: from its profile
+    assert {(o["member"], o["piece"]) for o in got["open_sides"]} == {
+        (0, "skirt-right"), (1, "skirt-right")}  # fmt: skip
+    assert bench.post("/api/arrangements/zip3d", json={"members": members}).status_code == 403
+    assert vic.post("/api/arrangements/zip3d", json={"members": members}).status_code == 403
+    # a saved zip set: anyone who may view opens its 3D (GET), the workshop too (the Desk card)
+    made = vera.post("/api/arrangements", json={"name": "Turned", "kind": "zip",
+                                                "members": members})  # fmt: skip
+    assert made.status_code == 200, made.text
+    mid = made.json()["model_id"]
+    for who in (vic, bench):
+        saved = who.get(f"/api/arrangements/{mid}/zip3d")
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["members"][1]["matrix"] == pytest.approx(got["members"][1]["matrix"])
+    assert vic.get("/api/arrangements/arr-old/zip3d").status_code == 409  # one cover: its page
+    # the Desk card of a member asks which saved zip sets it is in
+    for who in (vic, bench):
+        sets = who.get("/api/models/box-z/zip-sets")
+        assert sets.status_code == 200, sets.text
+        [one] = sets.json()["sets"]
+        assert one["id"] == mid and one["name"] == "Turned" and len(one["members"]) == 2
+        assert one["connections"] == 1
+    assert vic.get("/api/models/plain/zip-sets").json() == {"sets": []}
+    assert vic.get("/api/models/nothing-here/zip-sets").status_code == 404
