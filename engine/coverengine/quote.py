@@ -276,7 +276,12 @@ def proposal(product: str, given: dict[str, Any], params: EffectiveParams,
             hem_mm += foot
         hem = _p(params, "hem.allowance_mm") if on_floor else 0.0
         sheet += area + allowance * rim + hem * foot
-        cw, ch = w + 2 * allowance, h + 2 * allowance + hem
+        if on_floor and not band and abs(foot - h) < abs(foot - w):
+            # the bottom runs along the short side (a wall higher than it is long): the hem goes
+            # on the long one, else a wall that fits the roll looked wider than it both ways
+            cw, ch = w + 2 * allowance + hem, h + 2 * allowance
+        else:
+            cw, ch = w + 2 * allowance, h + 2 * allowance + hem
         if cw > fits and ch <= fits:
             cw, ch = ch, cw
         rects.append((min(cw, ch), max(cw, ch)) if max(cw, ch) <= fits else (cw, ch))

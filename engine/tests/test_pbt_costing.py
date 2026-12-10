@@ -124,7 +124,9 @@ def test_price_never_below_its_base(cost: float, extra: float, ch: dict[str, Any
     landed = cost + extra
     p = costing._price(cost, landed, ch, None)
     base = landed if ch["base"] == "landed" else cost
-    assert p["net_eur"] >= round(base, 2) - 0.01
+    # in whole cents: with VAT shown the net comes from the rounded gross and may sit one cent
+    # under the base (2.285 -> gross 2.42 -> net 2.28); 2.29 - 0.01 in floats is 2.2799999...
+    assert round(p["net_eur"] * 100) >= round(base * 100) - 1
 
 
 @SETTINGS
