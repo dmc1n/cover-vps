@@ -423,4 +423,5 @@ docs/reviews/2026-12-10/, combined in SUMMARY.md). Also in the studio's Question
 - **#134 What gets fixed?** **A (recommended): batch 1 (wrong prices, crashes, lost data) + the
   small security items on ai/ branches, merged when green; the release stays yours.** B: batch 1
   only. C: report only.
+  → **Answered 10 Dec 2026 (Rick, in chat): A.** In progress on ai/ branches.
 - **#135 hypothesis as a dev dependency** to keep the property tests. **A (recommended): yes.** B: no.
