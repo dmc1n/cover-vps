@@ -42,6 +42,7 @@ def _join(meshes: Any) -> trimesh.Trimesh:
 MM_PER_CM = 10.0  # param-ok: unit conversion
 MM_PER_M = 1000.0  # param-ok: unit conversion
 MM2_PER_M2 = 1e6  # param-ok: unit conversion
+PERCENT = 100.0  # param-ok: unit conversion
 
 # what a customer can cover: the fields (cm), their defaults and sensible ranges, in
 # config/quote_products.json (the owner can change them there)
@@ -254,23 +255,27 @@ def proposal(product: str, given: dict[str, Any], params: EffectiveParams,
     pieces = drawn.build(shape, sizes, roll_usable - 2 * allowance, _p(params, "hem.allowance_mm"))
     out_pieces, rects, cut_area, area3d = [], [], 0.0, 0.0
     hem_mm = 0.0
+    sheet = 0.0  # the pieces' own fabric: their area with the seam and hem allowances (mm²)
     for p in pieces:
         band = _band_length(p) if p.name.startswith("band") else None
         if band:
             w, h = band
-            area = w * h
+            area, rim = w * h, 2 * (w + h)
         else:
             poly = _flat(p)
             box = np.asarray(shapely.minimum_rotated_rectangle(poly).exterior.coords)[:4]
             a, b = np.linalg.norm(box[1] - box[0]), np.linalg.norm(box[2] - box[1])
             w, h = max(a, b), min(a, b)
-            area = float(poly.area)
+            area, rim = float(poly.area), float(poly.length)
         pts = np.vstack([np.array(f) for f in p.faces])
         on_floor = float(pts[:, 2].min()) < 1.0
+        foot = 0.0
         if on_floor:  # the hem runs along this piece's bottom
             bottom = pts[pts[:, 2] < 1.0]
-            hem_mm += float(np.ptp(bottom[:, 0]) + np.ptp(bottom[:, 1])) if not band else w
+            foot = float(np.ptp(bottom[:, 0]) + np.ptp(bottom[:, 1])) if not band else w
+            hem_mm += foot
         hem = _p(params, "hem.allowance_mm") if on_floor else 0.0
+        sheet += area + allowance * rim + hem * foot
         cw, ch = w + 2 * allowance, h + 2 * allowance + hem
         if cw > fits and ch <= fits:
             cw, ch = ch, cw
@@ -281,7 +286,11 @@ def proposal(product: str, given: dict[str, Any], params: EffectiveParams,
                            "height_cm": round(h / MM_PER_CM, 1),
                            "cut_width_cm": round(cw / MM_PER_CM, 1),
                            "cut_height_cm": round(ch / MM_PER_CM, 1)})  # fmt: skip
-    roll_mm = _shelf([(min(r), max(r)) if max(r) <= fits else r for r in rects], fits)
+    rows_mm = _shelf([(min(r), max(r)) if max(r) <= fits else r for r in rects], fits)
+    # the fabric's metres from the pieces' own area, not from the rows they are laid in: a
+    # bigger cover never needs less, which a row layout can (owner, 10 Dec 2026, question #133,
+    # ADR-174); quote.layout_pct is what laying them on the roll adds on average
+    roll_mm = sheet / roll_usable * (1 + _p(params, "quote.layout_pct") / PERCENT)
     # vents: one per full metre of every side, at least one per side (owner, 1 Oct 2026)
     from coverengine.finish.finish import vent_count
 
@@ -305,6 +314,7 @@ def proposal(product: str, given: dict[str, Any], params: EffectiveParams,
         "cover_area_m2": round(area3d / MM2_PER_M2, 2),
         "fabric_m2": round(cut_area / MM2_PER_M2, 2),
         "roll_m": round(roll_mm / MM_PER_M, 2),
+        "rows_m": round(rows_mm / MM_PER_M, 2),  # the pieces laid in rows (information, ADR-174)
         "roll_width_cm": round(_p(params, "roll.width_mm") / MM_PER_CM),
         "seams_m": round(seam_m, 1),
         "vents": vents,

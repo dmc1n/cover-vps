@@ -336,6 +336,9 @@ quote:                           # the webshop configurator's proposal and price
                                  # from the head down to the body (owner, 7 Oct 2026; to confirm)
   fabric_name: "Sunbrella Coverlast"  # the default fabric's name in the price set
   fabric_eur_per_m: 24.5         # to confirm: Coverlast purchase price per metre of roll (152 cm)
+  layout_pct: 50                 # what laying the pieces on the roll adds to their own area (allowances
+                                 # included): the quote's fabric metres (ADR-174; the median of the row
+                                 # layout over every product and size, 10 Dec 2026)
   waste_pct: 12.5                # to confirm: cutting waste beyond the cut plan (the true-shape nest when
                                  # it is made, ADR-166: then only the roll's start and end; owner to set, 3 proposed)
   labour_in_cost: false          # owner (1 Dec 2026, ADR-158): the cost price comes from the materials (the

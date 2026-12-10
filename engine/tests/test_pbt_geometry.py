@@ -182,15 +182,15 @@ def test_proposal_bigger_never_cheaper_in_fabric_area(product: str, data: Any) -
 
 @settings(max_examples=400, deadline=None)
 @given(product=furniture, data=st.data())
-@pytest.mark.xfail(
-    strict=True, reason="question #133 (ADR-174): the price floor is on branch ai/monotone-quote"
-)
 def test_proposal_bigger_never_cheaper(product: str, data: Any) -> None:
-    """A bigger cover of the same kind does not sell for less (ambiguous: the roll layout is a
-    heuristic; see the report)."""
+    """A bigger cover of the same kind does not sell for less (owner, 10 Dec 2026, question #133,
+    ADR-174: the fabric from the pieces' own area, not from a row layout). Plan sizes only: a
+    higher front under the same back shortens the slope; a deeper corner sofa has shorter inner
+    sides and so may have one vent less (one per full metre of every side)."""
     g = data.draw(given_sizes(product))
     fields = [f for f, (_d, lo, _h) in quote.PRODUCTS[product]["fields"].items()
-              if lo is not None and not quote.PRODUCTS[product]["requires"].get(f)]  # fmt: skip
+              if lo is not None and not quote.PRODUCTS[product]["requires"].get(f)
+              and "height" not in f and (product, f) != ("corner_sofa", "depth_cm")]  # fmt: skip
     f = data.draw(st.sampled_from(fields))
     hi = quote.PRODUCTS[product]["fields"][f][2]
     bigger = {**g, f: min(hi, g[f] + data.draw(st.integers(1, 50)))}
