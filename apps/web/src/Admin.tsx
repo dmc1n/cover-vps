@@ -1237,6 +1237,11 @@ export function Orders({ focus = null }: { focus?: number | null }) {
                         </option>
                       ))}
                     </select>
+                    {o.data.payment_mode === "test" && (
+                      <div className="small">
+                        <strong>Mollie test payment: no money</strong>
+                      </div>
+                    )}
                     {o.released_by && (
                       <div className="muted small">
                         sent by {o.released_by}
@@ -1265,7 +1270,19 @@ export function Orders({ focus = null }: { focus?: number | null }) {
                           setBusy(o.id);
                           setMsg("");
                           try {
-                            await shopAdmin.produce(o.id);
+                            try {
+                              await shopAdmin.produce(o.id);
+                            } catch (e) {
+                              // a Mollie test payment: no money; only on purpose (ADR-172)
+                              if (
+                                !String(e).includes("TEST payment") ||
+                                !window.confirm(
+                                  `Order ${o.id} was paid with a Mollie TEST payment: no money was received. Send it to production anyway, as a test?`,
+                                )
+                              )
+                                throw e;
+                              await shopAdmin.produce(o.id, true);
+                            }
                             load();
                           } catch (e) {
                             setMsg(String(e).replace(/^Error: /, ""));

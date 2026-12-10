@@ -236,7 +236,7 @@ def test_auto_mode_answers_at_once_and_an_existing_cover_is_ordered(app: Any) ->
     assert next(r for r in rows if r["id"] == oid)["status"] == "in_production"
 
 
-def _paid_by_mollie(app: Any, oid: int, total: float) -> None:
+def _paid_by_mollie(app: Any, oid: int, total: float, mode: str = "none") -> None:
     """Mollie calls the webhook; the shop asks Mollie, which says: paid (no network)."""
     import io
     import sqlite3
@@ -245,7 +245,7 @@ def _paid_by_mollie(app: Any, oid: int, total: float) -> None:
     with sqlite3.connect(app.state.auth.path) as db:
         db.execute("UPDATE orders SET mollie_id=? WHERE id=?", (f"tr_test{oid}", oid))
     pay = {"status": "paid", "amount": {"value": f"{total:.2f}", "currency": "EUR"},
-           "metadata": {"order": oid}, "mode": "none"}  # fmt: skip
+           "metadata": {"order": oid}, "mode": mode}  # fmt: skip
 
     class Answer(io.BytesIO):
         def __enter__(self) -> "Answer":
@@ -257,6 +257,44 @@ def _paid_by_mollie(app: Any, oid: int, total: float) -> None:
     with mock.patch("urllib.request.urlopen", lambda *a, **k: Answer(json.dumps(pay).encode())):
         r = TestClient(app).post("/api/shop/mollie", data={"id": f"tr_test{oid}"})
     assert r.status_code == 200, r.text
+
+
+def test_a_mollie_test_payment_is_never_produced_by_accident(app: Any) -> None:
+    """Security review 10 Dec 2026 (F7, ADR-172): with a test_ key a Mollie test checkout says
+    "paid" without money. The order records the mode; Send to production refuses it unless an
+    admin sends it on purpose; a shop with its domain set says so in the config warnings."""
+    from coverapi import config_checks
+
+    _catalogue(app)
+    admin = _login(app)
+    admin.put("/api/admin/shop/settings", json={"matching": {"mode": "auto"}})
+    c = TestClient(app)
+    sizes = {"table_length_cm": 239, "table_width_cm": 99, "table_height_cm": 76}
+    r = c.post("/api/shop/match", json={"product": "dining_set", "sizes": sizes}).json()
+    q = c.post("/api/shop/quote", json={"product": "dining_set", "sizes": sizes,
+                                        "stock_model": "suns-dining-table-a-240",
+                                        "match_token": r["token"]}).json()  # fmt: skip
+    order = {"quote_id": q["id"], "name": "Anna", "email": "anna@example.com",
+             "street": "Dorpsstraat 1", "postcode": "1234 AB", "city": "Utrecht",
+             "country": "NL", "terms": True}  # fmt: skip
+    placed = c.post("/api/shop/order", json=order).json()
+    oid = placed["order"]
+    key = {"mollie_key": "test_abcdefgh12345678"}  # the shop takes Mollie test payments
+    assert admin.put("/api/admin/shop/settings", json={"payment": key}).status_code == 200
+    _paid_by_mollie(app, oid, placed["total_eur"], mode="test")
+    row = next(r for r in admin.get("/api/admin/orders").json()["orders"] if r["id"] == oid)
+    assert row["status"] == "waiting_production" and row["data"]["payment_mode"] == "test"
+    r = admin.post(f"/api/admin/orders/{oid}/produce")
+    assert r.status_code == 409 and "TEST payment" in r.json()["detail"]
+    d = app.state.store.models / "suns-dining-table-a-240"
+    assert not (d / "desk.json").exists()  # nothing made
+    # an admin's deliberate test run
+    r = admin.post(f"/api/admin/orders/{oid}/produce?test_payment=true")
+    assert r.status_code == 200 and r.json()["model_id"] == "suns-dining-table-a-240"
+    assert config_checks.warnings(app.state.auth) == []  # no domain: not a live shop
+    admin.put("/api/admin/shop/settings", json={"domain": "shop.example"})
+    texts = [w["text"] for w in config_checks.warnings(app.state.auth)]
+    assert any("Mollie test_ key" in t for t in texts), texts
 
 
 def test_the_shop_speaks_every_language_and_the_ai_fills_them_in(

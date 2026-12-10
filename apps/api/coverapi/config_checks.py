@@ -96,11 +96,26 @@ def smtp(auth: Any) -> list[dict[str, str]]:
     return [_w("smtp", ERROR, text)]
 
 
+def mollie(auth: Any) -> list[dict[str, str]]:
+    """F7: a test_ key on the shop with its domain set. A warning, not the banner: before the
+    launch the owner tests that way; Send to production refuses test payments either way."""
+    from coverapi.shop import payment_mode
+
+    s = _shop(auth)
+    if payment_mode(s) != "test" or not shop_live(s):
+        return []
+    text = (
+        "the shop has its domain set but a Mollie test_ key: payments are test payments, no money "
+        "is received (Send to production refuses them). Live: a live_ key in Shop → Settings"
+    )
+    return [_w("mollie", WARNING, text)]
+
+
 def _w(key: str, level: str, text: str) -> dict[str, str]:
     return {"key": f"config:{key}", "level": level, "text": text}
 
 
-CHECKS = (turnstile, smtp)
+CHECKS = (turnstile, smtp, mollie)
 
 
 def warnings(auth: Any) -> list[dict[str, str]]:

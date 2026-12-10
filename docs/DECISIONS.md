@@ -6703,3 +6703,10 @@ SUMMARY.md items 8–10) found leftovers of ADR-171. The owner chose to fix the 
    but localhost/127.0.0.1/::1 (`mailer.clear_text_login`; the saved password goes out only with
    a login). A mail server saved that way before is an error on the admins' banner. Not done
    (the owner's): refusing to send with such a saved setting, which would stop live mail at once.
+7. *Mollie test payments* (F7): the webhook records the payment's mode in the order
+   (`data.payment_mode`) and mails "a Mollie TEST payment, no money received" instead of "paid".
+   Send to production refuses such an order (409) unless an admin sends it on purpose
+   (`?test_payment=true`; Shop → Orders asks first and marks the order). A test_ key with the
+   shop's domain set is a config warning (journal, /api/admin/system), not the banner: before the
+   launch the owner tests that way. The customer still sees "paid" for a test checkout, and
+   refusing to open the shop with a test_ key is the owner's decision.
