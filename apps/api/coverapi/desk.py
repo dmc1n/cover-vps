@@ -42,6 +42,15 @@ order's cover is sent here as an *order* when someone in the studio sends the or
 (shop.py): first in the queue, one click approves it (`order` in desk.json). The workshop login
 (role "workshop") reads the Desk and adds fits, notes and pictures (`worker`); it never approves.
 
+Two approvals (ADR-183; Rick, 11 Dec 2026, Rens's feedback): every name in
+`desk.required_approvers` (Rens and Wout) approves, separately and in any order. Each approve is
+kept in `approvals` (per user name: who, when, the cut fingerprint, an arrangement's placement);
+the cover stays waiting ("1 of 2 approved") until all of them hold for the cut it has now, and
+only then is it approved (`approved`, the stamped PDFs, the order, the regression snapshot, the
+catalogue status, the DXF). A partial approval for an older cut no longer counts; a reject clears
+them; another approver's approve is refused. Empty: one approval by any approver, as before.
+Covers approved before stay approved.
+
 No cover (Rens, 9 Oct 2026, question 12): a model marked `"no_cover": true` in its cover.json is
 kept but needs no cover, so it is not in the queue, an arrangement so marked is not announced,
 and only a note or an undo is taken for it (`refuse_no_cover`).
@@ -284,13 +293,63 @@ def remark_open(st: dict[str, Any]) -> bool:
     return remark is not None and remark > (change or 0)
 
 
+def required_approvers(params: Any) -> list[str]:
+    """The user names whose approvals together approve a cover (ADR-183); [] = one approval
+    by any approver (the rule before 11 Dec 2026)."""
+    raw = str(params["desk.required_approvers"])
+    return list(dict.fromkeys(n.strip().lower() for n in raw.split(",") if n.strip()))
+
+
+def _label(name: str) -> str:
+    return name[:1].upper() + name[1:]
+
+
+def needs_words(need: list[str]) -> str:
+    labels = [_label(n) for n in need]
+    return labels[0] if len(labels) == 1 else f"{', '.join(labels[:-1])} and {labels[-1]}"
+
+
+def _partial_holds(d: Path, rec: Any, cut: str | None) -> bool:
+    """One person's approval still counts: for the cut file it has now (and an arrangement's
+    placement), so a changed cut needs that person to look again (ADR-183)."""
+    if not isinstance(rec, dict) or cut is None or rec.get("cut") != cut:
+        return False
+    return not (is_arrangement(d) and rec.get("placement") is not None
+                and rec["placement"] != _placement(d))  # fmt: skip
+
+
+def holding_approvals(d: Path, st: dict[str, Any], cut: str | None) -> dict[str, Any]:
+    got = st.get("approvals") or {}
+    return {n: r for n, r in got.items() if _partial_holds(d, r, cut)} if got else {}
+
+
+def approvals_state(d: Path, st: dict[str, Any], params: Any) -> list[dict[str, Any]] | None:
+    """Each required approver and whether their approval holds, while the cover waits (the
+    Desk's card and list: "Rens ✓ · Wout"); None with one approval or once decided."""
+    need = required_approvers(params)
+    if not need or st["status"] in (*DONE, "rejected"):
+        return None
+    held = holding_approvals(d, st, cut_fingerprint(d)) if st.get("approvals") else {}
+    return [{"name": n, "label": _label(n), "ok": n in held,
+             "by": (held.get(n) or {}).get("by"), "time": (held.get(n) or {}).get("time")}
+            for n in need]  # fmt: skip
+
+
+def counts_approval(user: Any, params: Any) -> bool:
+    """Whether this user's approve counts: anyone who approves, or with
+    `desk.required_approvers` only those names (ADR-183)."""
+    need = required_approvers(params)
+    return approver(user, params) and (not need or user.username.lower() in need)
+
+
 def _approval_holds(d: Path, st: dict[str, Any]) -> bool:
     """Approved (or produced) for the cutting file it has now: a second approval adds nothing."""
     return st["status"] in DONE and not _changed_since_approval(d, st)
 
 
-def brief(d: Path) -> dict[str, Any]:
+def brief(d: Path, params: Any = None) -> dict[str, Any]:
     st = state(d)
+    params = params if params is not None else _settings()
     c = check(d)
     sc = scores(c)
     _, count, vents = _pieces(d)
@@ -331,6 +390,8 @@ def brief(d: Path) -> dict[str, Any]:
         # cutting file on each queue load would be slow; security audit 9 Dec 2026)
         "cut": cut_fingerprint(d) if order else None,
         "built": (d / "cut.dxf").is_file(),
+        # each required approver's approval while it waits: "Rens ✓ · Wout" (ADR-183)
+        "approvals": approvals_state(d, st, params),
         "priority": list(priority(st["status"], c.get("outcome"), sc["avg"], bool(order))),
         "updated": (d / "cover.png").stat().st_mtime if (d / "cover.png").is_file() else None,
     }
@@ -465,7 +526,7 @@ def _reopen(d: Path, st: dict[str, Any], who: str, action: str, why: str) -> dic
     before = {k: v for k, v in st.items() if k != "history"}
     now = time.time()
     st["status"] = WAITING
-    for k in ("approved", "produced", "rejected"):
+    for k in ("approved", "produced", "rejected", "approvals"):
         st.pop(k, None)
     st["sent"] = {"by": who, "time": now, "announced": None}
     entry = {"action": action, "by": who, "time": now, "text": why, "before": before}
@@ -786,7 +847,7 @@ def picture_paths(d: Path, names: list[str], base: Path) -> list[str]:
 # ---- actions --------------------------------------------------------------------------------
 
 
-def apply(d: Path, a: Action, user: Any, learning: Path) -> dict[str, Any]:
+def apply(d: Path, a: Action, user: Any, learning: Path, params: Any = None) -> dict[str, Any]:
     from coverengine.catalogue import revisions, set_info
 
     refuse_no_cover(d, a.action)
@@ -798,11 +859,20 @@ def apply(d: Path, a: Action, user: Any, learning: Path) -> dict[str, Any]:
     # outside the lock: the check list's points take a moment
     rows = measured_rows(d, a.measured) if a.action == "fit" and a.measured else []
     who = user.name or user.username
+    me = str(user.username).lower()
+    need = required_approvers(params if params is not None else _settings())
     prepared: dict[str, Any] | None = None
+    stamp_by: str | None = None
     if a.action == "approve":
+        # two approvals (ADR-183): only the required names' approve counts; the others comment,
+        # reject, add a fit or mark produced
+        if need and me not in need:
+            raise HTTPException(403, f"approval needs {needs_words(need)}: your approve does not "
+                                "count here (comment or reject instead)")  # fmt: skip
         # a second click while the first approval was still stamping (14 Oct 2026): said, not
         # stamped again
-        _refuse_approved(d, state(d))
+        st0 = state(d)
+        _refuse_approved(d, st0)
         # every cover: the approval is for its cutting file (ADR-120, ADR-128)
         cut_before = cut_fingerprint(d)
         if a.cut is not None and cut_before is not None and a.cut != cut_before:
@@ -816,12 +886,9 @@ def apply(d: Path, a: Action, user: Any, learning: Path) -> dict[str, Any]:
             )
         revs = revisions(d)
         revision = revs[-1]["number"] if revs else None
-        from coverapi import approval
-
-        try:  # the stamped PDFs, made outside the lock (a size drawing takes a moment)
-            prepared = approval.prepare(d, who, time.time(), revision)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from None
+        stamp_by = _approvers_name(d, st0, need, me, who, cut_before)
+        if stamp_by is not None:  # this approve completes it: the stamps are made now
+            prepared = _prepare(d, stamp_by, revision)
     try:
         with _locked(d):
             st = state(d)
@@ -837,8 +904,39 @@ def apply(d: Path, a: Action, user: Any, learning: Path) -> dict[str, Any]:
                 cut = cut_fingerprint(d)
                 if cut != cut_before:
                     raise HTTPException(409, "the cutting file changed while approving: look again")
+                if need:
+                    by = _approvers_name(d, st, need, me, who, cut)
+                    held = holding_approvals(d, st, cut)
+                    mine: dict[str, Any] = {"by": who, "time": now, "cut": cut,
+                                            "revision": revision}  # fmt: skip
+                    if is_arrangement(d):
+                        mine["placement"] = _placement(d)
+                    st["approvals"] = {**held, me: mine}
+                    if by is None:  # one of the approvals: the cover waits for the others
+                        missing = [n for n in need if n not in st["approvals"]]
+                        if st["status"] != WAITING:
+                            st["status"] = WAITING
+                            for k in ("approved", "produced", "rejected"):
+                                st.pop(k, None)
+                        done = len(need) - len(missing)
+                        entry["text"] = (f"approval {done} of {len(need)}: waiting for "
+                                         f"{needs_words(missing)}")  # fmt: skip
+                        entry["partial"] = True
+                        return _finish(d, a, st, before, entry, pictures, learning, set_info)
+                    if prepared is None or by != stamp_by:  # another approval came in meanwhile
+                        if prepared is not None:
+                            from coverapi import approval
+
+                            approval.discard(prepared)
+                        prepared = None
+                        prepared = _prepare(d, by, revision)
+                    who_all = by
+                else:
+                    who_all = who
                 st["status"] = "approved"
-                st["approved"] = {"by": who, "time": now, "cut": cut, "revision": revision}
+                st["approved"] = {"by": who_all, "time": now, "cut": cut, "revision": revision}
+                if need:
+                    st["approved"]["approvers"] = list(need)
                 if (pattern := file_fingerprint(d / "pattern.dxf")) is not None:
                     st["approved"]["pattern"] = pattern  # the flat DXF it saw (ADR-128)
                 st["approved_fingerprints"] = list(
@@ -867,6 +965,35 @@ def apply(d: Path, a: Action, user: Any, learning: Path) -> dict[str, Any]:
             approval.discard(prepared)
     regression_snapshot(d, approved)
     return result
+
+
+def _prepare(d: Path, by: str, revision: int | None) -> dict[str, Any]:
+    """The stamped PDFs (a size drawing takes a moment); a PDF without pages refuses."""
+    from coverapi import approval
+
+    try:
+        return approval.prepare(d, by, time.time(), revision)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
+def _approvers_name(
+    d: Path, st: dict[str, Any], need: list[str], me: str, who: str, cut: str | None
+) -> str | None:
+    """With two approvals (ADR-183): the names the approval stamps when this approve completes
+    it ("Rens de Vries and Wouter Bekkers", in the parameter's order), None while another is
+    missing; 409 when this person already approved this cut. One approval: `who`."""
+    if not need:
+        return who
+    held = holding_approvals(d, st, cut)
+    if me in held:
+        missing = [n for n in need if n not in held]
+        wait = f": waiting for {needs_words(missing)}" if missing else ""
+        raise HTTPException(409, f"you already approved this cutting file{wait}")
+    names = {**{n: str(r.get("by") or _label(n)) for n, r in held.items()}, me: who}
+    if any(n not in names for n in need):
+        return None
+    return " and ".join(names[n] for n in need)
 
 
 def regression_snapshot(d: Path, approved: dict[str, Any]) -> None:
@@ -904,6 +1031,7 @@ def _act(
         st["rejected"] = {"by": who, "time": now, "reasons": a.reasons, "text": a.text}
         st.pop("approved", None)
         st.pop("produced", None)
+        st.pop("approvals", None)  # a reject clears the partial approvals too (ADR-183)
         entry |= {"reasons": a.reasons, "text": a.text}
     elif a.action == "note":
         # a comment: only the history changes (ADR-096)
@@ -1250,6 +1378,8 @@ def correct(d: Path, fb: Feedback, user: Any, base: Path) -> dict[str, Any]:
             st["status"] = "ai-checked"
             st.pop("approved", None)
             st.pop("produced", None)
+        if params or edit:
+            st.pop("approvals", None)  # the cover changes: each person looks again (ADR-183)
         st["history"].append(hist)
         _write(d / "desk.json", st)
         _log(base / "learning", d, hist)
@@ -1287,7 +1417,7 @@ def install(app: FastAPI, store: Any) -> None:
             dirs = [p for p in dirs if p.name.startswith("drawing-")]
         for p in dirs:
             reopen_if_changed(p, learning)  # an approved arrangement never changes silently
-        items = sorted((brief(p) for p in dirs), key=lambda b: (b["priority"], b["code"]))
+        items = sorted((brief(p, params) for p in dirs), key=lambda b: (b["priority"], b["code"]))
         counts = {s: sum(1 for i in items if i["status"] == s) for s in STATUSES}
         avgs = [i["scores"]["avg"] for i in items if i["scores"]["avg"] is not None]
         from coverengine import spend
@@ -1302,6 +1432,11 @@ def install(app: FastAPI, store: Any) -> None:
             "avg_score": round(sum(avgs) / len(avgs), 1) if avgs else None,
             "spend": money,
             "can_approve": approver(user, params),
+            # two approvals (ADR-183): whose approvals together approve a cover, and whether
+            # this user's approve counts (an approver outside them comments and rejects)
+            "approval_needs": [_label(n) for n in required_approvers(params)],
+            "approve_counts": counts_approval(user, params),
+            "me": str(user.username).lower(),
             # the workshop login: a fit, a comment, pictures; never approve (ADR-128)
             "can_note": worker(user, params),
             "reasons": list(REASONS),
@@ -1337,6 +1472,7 @@ def install(app: FastAPI, store: Any) -> None:
         from coverapi.open_sides import zip_available, zip_info
 
         user = current_user(request)
+        params = Registry.load(None).resolve()
         d = folder(model_id)
         reopen_if_changed(d, learning)
         pieces, count, vents = _pieces(d)
@@ -1350,8 +1486,13 @@ def install(app: FastAPI, store: Any) -> None:
         # what an undo can take back (the button and the key follow it, never a silent 409)
         can_undo = any("before" in h and not h.get("undone") for h in st["history"])
         st["history"] = [{k: v for k, v in h.items() if k != "before"} for h in st["history"]]
+        info = brief(d, params)
+        mine = next((x for x in info["approvals"] or [] if x["name"] == user.username.lower()),
+                    None)  # fmt: skip
         return {
-            **brief(d),
+            **info,
+            # this user already approved this cut and waits for the others (ADR-183)
+            "approved_by_me": bool(mine and mine["ok"]),
             "desk": st,
             "can_undo": can_undo,
             "check": check(d),
@@ -1363,7 +1504,7 @@ def install(app: FastAPI, store: Any) -> None:
             "revisions": revisions(d),
             "product_list": products_card(d),
             "pages": pages,
-            "dxf_ok": dxf_allowed(d, Registry.load(None).resolve()),
+            "dxf_ok": dxf_allowed(d, params),
             "cut": cut_fingerprint(d),  # sent back with an approve (security audit 9 Dec 2026)
             # the members, their places and the plan (ADR-115)
             "arrangement_info": arrangement_card(d, Path(store.models))
@@ -1544,7 +1685,7 @@ def install(app: FastAPI, store: Any) -> None:
             if worker(user, params):  # the workshop login: a fit, a comment (ADR-128)
                 raise HTTPException(403, "the workshop adds fits and comments; an approver decides")
             raise HTTPException(403, "only Rens, Rick, Wouter (desk.approvers) or an admin")
-        return apply(folder(model_id), a, user, learning)
+        return apply(folder(model_id), a, user, learning, params)
 
 
 def gate(

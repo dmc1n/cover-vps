@@ -30,6 +30,11 @@ then, with the scratch studio running:
       mcr.microsoft.com/playwright/python:v1.63.0-noble \\
       bash -c "pip install -q playwright==1.63.0 && python /repo/apps/web/e2e/desk_actions.py"
 
+The checks count one click as one approval: run the scratch studio with
+`desk.required_approvers` empty (a copy of config/defaults.yaml with `required_approvers: ""`
+through COVER_DEFAULTS); with Rens and Wout required (ADR-183) the script stops at once and
+says so. The two approvals are covered by apps/api/tests/test_desk_two_approvals.py.
+
 COVER_E2E_BROWSERS, COVER_E2E_WIDTHS, COVER_E2E_USER (an approver, default wout) and
 COVER_E2E_PASSWORD choose; screenshots go to $COVER_E2E_SHOTS (default /shots).
 """
@@ -362,7 +367,14 @@ async def one(pw: Any, browser_name: str, width: int) -> list[str]:
         await login(page)
         await page.goto(f"{URL}/#/work/desk")
         await page.locator(".d-list li[data-id]").first.wait_for(timeout=STEP)
-        q = (await queue(page))["items"]
+        whole = await queue(page)
+        # one click approves only with one approval (ADR-183): the scratch studio runs with
+        # desk.required_approvers empty (see the docstring)
+        assert not whole.get("approval_needs"), (
+            "the scratch studio needs desk.required_approvers empty (COVER_DEFAULTS): "
+            f"it asks for {whole.get('approval_needs')}"
+        )
+        q = whole["items"]
         plain = [
             i for i in q
             if i["status"] == "ai-checked" and i["built"] and not i.get("order")

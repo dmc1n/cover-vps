@@ -6895,3 +6895,57 @@ the Turnstile check after the switch, file modes, app.db, the drawings' index, t
 prints in order, `--check` changes nothing and shows names only, the trial unit);
 engine/tests/test_release_script.py (a release naming /home refused outside the home folder,
 releases through a link, no old-style install of a `cover` unit).
+
+## ADR-183 — Two approvals at the Desk: Rens and Wout, both (11 Dec 2026)
+
+**Context.** Since ADR-128 one Desk approval by any approver (Rens, Rick, Wout or an admin)
+approved a cover and released its cutting-table DXF. Rens asked that a cover be looked at by two
+people; Rick decided (11 Dec 2026): exactly Rens and Wout approve, both, in any order,
+separately, for every cover, including shop orders (ADR-128's one-click quick approval) and
+arrangements (ADR-115).
+
+**Decision.**
+- `desk.required_approvers: "rens,wout"` (config/defaults.yaml): every name there must approve,
+  matched on the user name only (ADR-123). Empty = the old rule, one approval by any approver
+  (other installs, and the apps/api tests that were written for it).
+- desk.json keeps each person's approval in `approvals` (user name → who, when, cut fingerprint,
+  revision, an arrangement's placement). A required approver's approve records theirs; while
+  another is missing the cover stays waiting (`ai-checked`; a rejected one goes back to waiting),
+  the history entry says "approval 1 of 2: waiting for Wout" (`partial`), nothing is stamped and
+  no regression snapshot is made. The approve that completes the set does what one approve did
+  before: status `approved`, `approved` (by = the names in the parameter's order, "Rens de Vries
+  and Wouter Bekkers"; time = the last; `approvers`), the stamped PDFs (with both names), the
+  order's `approved`, `approved_fingerprints`, the catalogue status and the regression snapshot.
+- A partial approval counts only for the cut fingerprint (and an arrangement's placement) it was
+  made for: a changed cut needs that person again. A reject by anyone, a reopen ("changed after
+  approval") and a correction that changes the cover clear `approvals`. The same person
+  approving again: 409 "you already approved this cutting file: waiting for …". An approver or
+  admin outside the list: 403 "approval needs Rens and Wout"; they still comment, reject,
+  correct, add a fit, mark produced and undo. Undo restores the state before an approve as for
+  any action (the completing approve undone: back to one of two).
+- Nothing that reads the gate changed: `dxf_allowed`, `stamped_ok`, the cutview watermark,
+  `workshop_item`, the shop's order state and the migrations read status `approved`/`produced`
+  and `approved`, which only the completing approve sets.
+- The API: the Desk's queue gives `approval_needs` (["Rens", "Wout"]), `approve_counts` and
+  `me`; each item and the card `approvals` (each required person: label, ok, by, time) while it
+  waits; the card `approved_by_me`; the Arrangements page's desk box `approvals`. The config
+  check (ADR-172 F4) warns about a name in `desk.required_approvers` no active editor or admin
+  has.
+- The UI: a chip "Rens ✓ · Wout" on the list's rows and the card's head; the Approve button says
+  whose approval is still missing, and is disabled with the reason for an approver whose approve
+  does not count or who already approved; after a first approval the message says "Your
+  approval is in: waiting for Wout" and the card stays open.
+
+**Consequences.**
+- Covers approved before this change stay approved: their `approved` and status are untouched
+  and `_refuse_approved` still holds them; nobody approves them again. Only a new cut (a rebuild,
+  a correction) asks for both.
+- A cover cannot be approved while Rens or Wout is away; an empty or one-name parameter is the
+  owner's lever. The local login-free user (no user name in the list) cannot approve with the
+  default either.
+- apps/api tests run with the parameter empty through a copy of defaults.yaml in COVER_DEFAULTS
+  (conftest.py); tests/test_desk_two_approvals.py asks for the `two_approvals` fixture. The e2e
+  desk_actions.py needs a scratch studio with the parameter empty (it stops and says so);
+  zip_group.py approves as Rens and then Wout.
+- The approvers' digest still announces a cover once when it is sent; it does not mail again
+  after the first of the two approvals.

@@ -477,6 +477,12 @@ desk:                            # the drawing desk: people approve covers, AI o
                                  # logs in as wout, so he gets the approvers' digest too (ADR-115). The old
                                  # alias "wouter" was removed (owner, 10 Dec 2026): no user had it, and a
                                  # later account by that name would have got the right
+  required_approvers: "rens,wout" # two approvals per cover (Rick, 11 Dec 2026, Rens's feedback; ADR-183): every
+                                 # name here approves the same cut fingerprint, separately, in any order, before
+                                 # a cover (drawings, shop orders, arrangements, all) is approved and its DXF
+                                 # released; matched on the user name only (ADR-123). Another approver's approve
+                                 # is refused (a comment, reject, fit, produced still count). Empty: one
+                                 # approval by any approver, as before
   require_approval_for_dxf: true # the cutting table's DXF only once a cover is approved (owner)
   gate_scope: all                # all: every cover's DXF waits for its Desk approval: drawings, arrangements,
                                  # SUNS and barbecue catalogue covers, shop orders (Rens, 13 Oct 2026, question
