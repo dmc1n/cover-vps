@@ -6949,3 +6949,100 @@ arrangements (ADR-115).
   zip_group.py approves as Rens and then Wout.
 - The approvers' digest still announces a cover once when it is sent; it does not mail again
   after the first of the two approvals.
+
+## ADR-184 — The sewn-in label marked on the cut pieces, front right, 5 cm up (11 Dec 2026)
+
+**Context.** Rens, through Rick (11 Dec 2026): "labels die ingestikt moeten worden moeten
+aangegeven worden op de cut pieces, wij zouden die altijd vanaf vooraf gezien in de rechterhoek
+plaatsen 5cm van de grond". The cutting file marked seams, vents, logos and cord exits in pen,
+but not the label, so the workshop placed it by eye. Rick chose the mark: a rectangle of the
+label's size with the word LABEL in it.
+
+**Decision.**
+- `features.sew_label: true` (company default) with `sew_label_width_mm: 50`,
+  `sew_label_height_mm: 25`, `sew_label_above_hem_mm: 50`, `sew_label_from_corner_mm: 50`; the
+  size and the inset are placeholders, **to confirm** with Rens (QUESTIONS).
+- **Where** (`finish/label.py`): on the piece that forms the cover's front, at its right end as
+  seen from the front. The engine's front is -y (`seams.build._side`, the same as the vents'
+  sides and the lap rule). Read off the 3D cover (`panels.npz`, in `finish.vent_walls`): of the
+  pieces standing on the cover's lower end, every station of the bottom edge whose outward
+  facing (over ±5 cm of edge, out told from in by the footprint as for the vents) is within 45
+  degrees of the front (45 included, within rounding: a wing angled back 45 degrees is seen
+  from the front, S25); the rightmost one (+x) is the front's right end. The bottom edge on the
+  flat piece is its hem edge at the cover's lower end (edge heights `z_mm`), never a free top
+  edge of kind hem (S25's wing: its sloping top was longer than its bottom). On a box that is the
+  front piece's vertical seam with the right side (rule `seam`); where the edge turns away
+  inside a piece (a rounded corner, a round cover such as a kamado) it is the point 45 degrees
+  right of straight ahead (rule `turn`). One rule for every shape, no fixed angle to keep.
+- **Height**: the label's bottom 5 cm above the hem line, the net outline's hem edge, which is
+  the cover's finished lower edge (the hem allowance with its cord channel is folded under it),
+  measured along the fabric as `features.vent_above_hem_mm` is. **Inset**: its outer side 5 cm
+  along the bottom edge from that seam or turn.
+- **Right, not mirrored**: a flat piece may come out mirrored (`vents3d`'s `swapped`). The flat
+  bottom edge is matched to the 3D one by the pieces at its two ends (as `_off_corners`); where
+  both ends meet the same piece or none (a round cover in one piece) by the piece flattened again
+  (`_flat_ends`, extended to that case). Without a 3D cover (a bare pattern) the piece named
+  `skirt-front` and the flat convention (bottom edge left to right seen from outside).
+- **Clear of**: the vent openings and the hood sewn a seam allowance round them (twice the
+  allowance kept), an open side's zipper edges (zipper allowance + seam allowance), the seam
+  allowances (inside the net outline by one allowance, as `_fits` for vents) and every PEN line
+  and text already on the piece (cord exits, seam labels, middle cord). It is placed after all
+  other marks; on a clash it moves along the bottom edge in 1 cm steps, nearest first (towards
+  the corner down to one seam allowance, or further in), and the export warns "sew-in label …
+  moved"; no free place: the warning "no room for the sew-in label", no mark, and the audit
+  fails.
+- **PEN layer**: a closed polyline and the text LABEL centred in it through `finish.centred`
+  and the same `SheetWriter.pen_text` as every other pen text (TEXT entity or strokes,
+  `export.text_mode`), height fitted to 80 % of the width (8.6 mm for 50 mm).
+- **finished.json format 3**: the piece's `label_mm`, and the cover's `sew_label` (piece, id,
+  `label_mm` with the outer bottom corner first, size, above hem, from corner, rule, found by);
+  `cover export` adds its 3D place (`label.label_3d`: corners, centre, normal out of the cover,
+  bottom z, the cover's lower edge), carried through the flat triangles as the vents are, so a
+  3D view can show it later (not built now).
+- **Cutting list**: one line under the fabric: "Sewn-in label (5 × 2.5 cm): on P2 skirt-front,
+  at the right end seen from the front, 5 cm in from the seam, 5 cm above the hem". **Check
+  list**: two rows in "The cover" (group `Label`: bottom above the hem, right side to the seam),
+  also in the Desk's Measured form.
+- **Audit** (ADR-055): check "sew-in label" (`audit.label_checks`): with `features.sew_label`
+  on, finished.json must carry it, the label's size, inside its piece clear of the seams, off
+  the vents; on the 3D cover facing the front (within 45 degrees), in the right half seen from
+  the front, its bottom 5 cm above the cover's lower edge within twice `tolerance.cover_mm`.
+  AI lesson in config/ai_lessons.json.
+
+**Live covers when this is released.** Every cover's cut.dxf changes on export (PEN only: one
+rectangle and one text on one piece; CUT lines and sizes stay), so its Desk fingerprint
+(ADR-120) no longer matches and an approved cover returns to waiting after a re-export. Until a
+cover is exported again its finished.json has no `sew_label` and the nightly check (ADR-160)
+fails "sew-in label" on it (one question per day for the group, not one per cover). The
+regression check's numbers (ADR-161) do not include pen marks, so they do not move. Suggested
+rollout, for Rick to decide (not done here): (1) Rens confirms the size and the 5 cm inset on a
+sewn sample (one cover cut from staging); (2) release with `features.sew_label` on; (3) re-export
+the covers in batches in staging first (`scripts/label_sweep.py`), look at the pictures, then live
+by batch, the Desk re-approving with the Cutting file view's "pen-only" diff (ADR-147: purple),
+orders and the Desk's most used covers first; (4) or, to avoid a wave of re-approvals, set
+`features.sew_label: false` in defaults until the live re-export is planned, and on per cover.
+
+**Sweep** (staging, `scripts/label_sweep.py out/sew-label`; staged copies of three barbecues,
+five drawing covers and four procedural shapes; pictures out/sew-label/<id>.png and
+overview.png, numbers in results.json): every label on the front's right end, 5 cm above the
+lower edge in 3D, the audit passing. Boxes, chair, table, L lounge, D6, S29: the front piece,
+5 cm from its right seam. S21: the front piece, whose ends lie 43 cm in from the cover's side
+pieces angled back more than 45 degrees. S25: its right wing angled back 45 degrees (two bugs
+found here and fixed: the label stood under the wing's free top edge; and the audit rounding).
+C27 (rounded arm ends): rule "turn", 45 degrees round the rounding, 28 cm from the cover's
+side. Kamado Joe on a cart (a faceted round cover): the front-right facet, moved to 3 cm from
+its seam clear of a vent; Monolith and The Bastard: the front-right facet, 5 cm. A staged L
+with 7,846 pieces (a broken shape) was left out.
+
+**Not chosen**: a separate label piece or notch (rule 7: nothing cut but outlines and
+openings); a fixed angle for round covers (the 45-degree front quadrant bound already gives one);
+lifting the label above a clash (it moves sideways along the bottom edge only, so it stays 5 cm
+from the ground); the 3D layer in the viewer (data ready in finished.json; not trivial).
+
+**Tests.** engine/tests/test_sew_label.py: on a box (front piece, right end, 5 cm in and up, a
+closed PEN rectangle with LABEL inside, finished.json), a mirrored flat piece, clear of a vent
+and of a CORD mark (moved, said), no room (warning, no mark), without 3D (by name), the switch, a
+round cover (45 degrees right, flattened again), the audit (missing label fails, left half, not
+the front); on a built box with legs (slow): cut.dxf's TEXT LABEL on the PEN layer, the 3D place
+5 cm from the front piece's right end and 5 cm above the lower edge, the audit passes; an open
+front keeps the label off its zipper edges.

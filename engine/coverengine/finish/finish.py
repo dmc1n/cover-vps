@@ -32,7 +32,7 @@ from coverengine.params import EffectiveParams
 
 Array = NDArray[np.float64]
 
-FORMAT_VERSION = 2  # 2: the vent logo's frame (logo_mm, logos_mm; ADR-146)
+FORMAT_VERSION = 3  # 2: the vent logo's frame (logo_mm, logos_mm; ADR-146); 3: sew_label (ADR-184)
 FINISHED_JSON = "finished.json"
 # Cut outlines are simplified to this (mm); far below the machine's accuracy.
 SIMPLIFY_MM = 0.1  # param-ok: geometric tolerance
@@ -62,6 +62,9 @@ class Piece:
     logos: list[Array] = field(default_factory=list)
     # an open side (zip sets, ADR-169): finished.json's `openings` item for this panel
     zip_opening: dict[str, Any] | None = None
+    # the sewn-in label's mark on this piece (ADR-184, `label.place_label`): its rectangle
+    # ("rect", the outer bottom corner first) and how it was placed
+    sew_label: dict[str, Any] | None = None
 
 
 def _p(params: EffectiveParams, key: str) -> float:
@@ -207,6 +210,8 @@ class Walls:
     facing: dict[str, tuple[float, float]] = field(default_factory=dict)
     hems: dict[str, tuple[Array, str, str]] = field(default_factory=dict)
     flat_ends: dict[str, tuple[Array, Array]] = field(default_factory=dict)
+    # the front's right end, for the sewn-in label (ADR-184, `label.front_spot`); None without
+    label: Any = None
 
 
 PROBE_MM = 50.0  # param-ok: a point this far beside a wall tells out from in (as vents3d)
@@ -240,12 +245,14 @@ def vent_walls(model_dir: Any, params: EffectiveParams) -> Walls:
     flat = np.abs(normal[:, 2]) > EDGE_ON_MM2
     footprint = shapely.union_all([shapely.Polygon(t[:, :2]) for t in tri[flat]]).buffer(GROW_MM)
     inner, facing = set(), {}
+    lowest: dict[str, float] = {}
     for i, name in enumerate(names):
         mine = labels == i
         if not mine.any():
             continue
         t = tri[mine]
         z0 = float(t[:, :, 2].min())
+        lowest[name] = z0
         pts = t.reshape(-1, 3)
         bottom = np.unique(pts[pts[:, 2] <= z0 + near][:, :2].round(), axis=0)
         if not len(bottom):
@@ -265,11 +272,13 @@ def vent_walls(model_dir: Any, params: EffectiveParams) -> Walls:
         facing[name] = (float(d[0]), float(d[1]))
     original = data["original_vertex"] if "original_vertex" in data else np.arange(len(v))
     hems = {}
+    paths: dict[str, list[int]] = {}
     flat_ends: dict[str, tuple[Array, Array] | None] = {}
     for i, name in enumerate(names):
         hem = _bottom_path(v, f[labels == i], near)
         if hem is None:
             continue
+        paths[name] = hem
         ends = []
         for k in (hem[0], hem[-1]):
             # the piece at this end: another piece holding the same (original) vertex
@@ -280,8 +289,24 @@ def vent_walls(model_dir: Any, params: EffectiveParams) -> Walls:
         hems[name] = (np.asarray(v[hem, :2], dtype=np.float64), ends[0], ends[1])
         if ends[0] and ends[0] == ends[1]:
             flat_ends[name] = _flat_ends(v, f[labels == i], (hem[0], hem[-1]), params)
+    spot = None
+    if params["features.sew_label"] and hems:
+        from coverengine.finish.label import LabelSpot, front_spot
+
+        # the pieces standing on the cover's lower end (as `vent_bases` reaches for a hem)
+        reach = float(v[:, 2].min()) + _p(params, "features.vent_min_height_mm")
+        found = front_spot({n: h for n, h in hems.items() if lowest.get(n, reach) < reach},
+                           footprint)  # fmt: skip
+        if found is not None:
+            name, at, inward, rule = found
+            pts, a, b = hems[name]
+            known = flat_ends.get(name)
+            if a == b and known is None:  # which way the flat piece runs: flattened again
+                hem = paths[name]
+                known = _flat_ends(v, f[labels == names.index(name)], (hem[0], hem[-1]), params)
+            spot = LabelSpot(name, pts, at, inward, (a, b), known, rule)
     return Walls(frozenset(inner), facing, hems,
-                 {k: e for k, e in flat_ends.items() if e is not None})  # fmt: skip
+                 {k: e for k, e in flat_ends.items() if e is not None}, spot)  # fmt: skip
 
 
 def _flat_ends(
@@ -1121,6 +1146,7 @@ def finish(
     centre = np.vstack(hem_pts).mean(axis=0) if hem_pts else None
     revision = f"{doc['model_id']} r{doc['parameter_hash'][:6]}"  # param-ok: short revision id
     pieces: list[Piece] = []
+    zipper_lines: dict[str, list[Array]] = {}  # per piece its zipper edges (the label keeps off)
     for p in panels:
         outline = np.asarray(p["outline_mm"], dtype=np.float64)
         n = len(outline)
@@ -1137,6 +1163,8 @@ def finish(
             info["allowance_mm"] = d
             info["length_mm"] = e["length_2d_mm"]
             piece.edges.append(info)
+            if e["kind"] == "zipper":
+                zipper_lines.setdefault(p["name"], []).append(pts)
             if d > 0:  # the stitch line, or the hem fold line
                 piece.pen_lines.append(pts)
             if e["kind"] == "hem" and d > 0 and params["hem.type"] == "drawcord_channel":
@@ -1196,6 +1224,10 @@ def finish(
     _cord_exits(pieces, panels, params)
     if params["features.middle_cord"]:
         warnings += _middle_cord(pieces, panels, params)
+    if params["features.sew_label"]:  # after every other mark, to keep clear of them (ADR-184)
+        from coverengine.finish.label import place_label
+
+        warnings += place_label(pieces, panels, params, walls.label, zipper_lines)
     total_vents = sum(len(v) for v in vents.values())
     pieces += _vent_pieces(total_vents, params, len(panels) + 1)
     for pc in pieces:
@@ -1271,6 +1303,21 @@ def finished_set(
         return [[round(float(x), 2), round(float(y), 2)] for x, y in a]
 
     openings = [pc.zip_opening for pc in pieces if pc.zip_opening]
+    label = next((pc for pc in pieces if pc.sew_label), None)
+    sew_label = None
+    if label is not None and label.sew_label is not None:
+        info = label.sew_label
+        sew_label = {
+            "piece": label.name,
+            "id": label.id,
+            "label_mm": pts(np.vstack([info["rect"], info["rect"][:1]])),
+            "size_mm": info["size_mm"],
+            "above_hem_mm": info["above_hem_mm"],
+            "from_corner_mm": info["from_corner_mm"],
+            "corner": "front-right",
+            "rule": info["rule"],
+            "found_by": info["found_by"],
+        }
     return {
         "format_version": FORMAT_VERSION,
         "engine_version": __version__,
@@ -1292,12 +1339,15 @@ def finished_set(
                 "note": pc.note,
                 **({"logo_mm": pts(pc.logo)} if pc.logo is not None else {}),
                 **({"logos_mm": [pts(o) for o in pc.logos]} if pc.logos else {}),
+                **({"label_mm": pts(pc.sew_label["rect"])} if pc.sew_label else {}),
             }
             for pc in pieces
         ],
         "warnings": warnings,
         # the open sides (zip sets, ADR-169); only on a cover that has some
         **({"openings": openings} if openings else {}),
+        # the sewn-in label's mark (ADR-184); only when the cover has one
+        **({"sew_label": sew_label} if sew_label else {}),
     }
 
 

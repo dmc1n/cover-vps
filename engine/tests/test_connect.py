@@ -137,6 +137,7 @@ def test_a_piece_that_is_no_wall_does_not_open() -> None:
 # What the box's export was before ADR-169 (the engine at c54d694, measured with it): a cover
 # without open sides is finished byte for byte as before. finished.json's parameter hash and
 # engine version are left out: the hash changes with every key added to config/defaults.yaml.
+# The sewn-in label (ADR-184, a PEN mark and finished.json format 3, added since) is off.
 BEFORE_HASHES = {
     "finished": "cf3388bc025c6f219c5f234049eb44f983ae84cfc8ac2737362d3655eb99c6f2",
     "cut.dxf": "48f4f47cedee006a202855dbdb8388ea6551c00d87d746675b0ac51f88303b5c",
@@ -145,6 +146,8 @@ BEFORE_HASHES = {
 
 def _hashes(tmp: Path, fin: dict[str, Any], pieces: list[Any], p: Any) -> dict[str, str]:
     fin = {k: v for k, v in fin.items() if k not in ("parameter_hash", "engine_version")}
+    if fin.get("format_version") == 3 and "sew_label" not in fin:  # noqa: PLR2004
+        fin["format_version"] = 2  # format 3 only adds sew_label (ADR-184)
     write_export(tmp, pieces, {**fin, "parameter_hash": "0" * 64}, p)
     return {
         "finished": hashlib.sha256(json.dumps(fin, sort_keys=True).encode()).hexdigest(),
@@ -153,7 +156,7 @@ def _hashes(tmp: Path, fin: dict[str, Any], pieces: list[Any], p: Any) -> dict[s
 
 
 def test_without_open_sides_nothing_changes(tmp_path: Path) -> None:
-    fin, pieces, p = finished()
+    fin, pieces, p = finished(**{"features.sew_label": False})
     assert "openings" not in fin
     assert all(e["kind"] in ("seam", "hem") for pc in fin["pieces"] for e in pc["edges"])
     got = _hashes(tmp_path, fin, pieces, p)

@@ -194,6 +194,17 @@ def write_cutting_list(
         f"({usable / MM_PER_CM:g} cm usable), pieces laid in rows; the machine's nesting may "
         "use less.",
     )
+    lab = finished.get("sew_label")
+    if lab:  # where the sewn-in label goes (ADR-184), also marked LABEL on the piece in pen
+        y += 6.0  # param-ok: layout
+        lw, lh = (float(x) / MM_PER_CM for x in lab["size_mm"])
+        text(
+            LEFT_MM,
+            y,
+            f"Sewn-in label ({lw:g} × {lh:g} cm): on {lab['id']} {lab['piece']}, at the right end "
+            f"seen from the front, {float(lab['from_corner_mm']) / MM_PER_CM:g} cm in from the "
+            f"seam, {float(lab['above_hem_mm']) / MM_PER_CM:g} cm above the hem (marked LABEL).",
+        )
     for i, w in enumerate(finished.get("warnings", [])[:12]):  # param-ok: layout
         text(LEFT_MM, y + 10 + 5 * i, f"warning: {w}"[:120], FONT - 1)  # param-ok: layout
     with PdfPages(path, metadata={"CreationDate": None, "Creator": "cover-pattern-engine"}) as pdf:

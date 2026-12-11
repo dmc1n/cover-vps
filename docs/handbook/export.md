@@ -10,9 +10,9 @@ writes the pieces as they are cut:
 
 | file | what it is |
 |---|---|
-| `cut.dxf` | every piece at 1:1 for the CNC table. CUT layer: the cut line (with seam allowances and hem) and the air vent openings. PEN layer: the stitch line, the hem fold line, matching marks, "P5 SKIRT-RIGHT", "TO P2 WALL" at each seam, the UP arrow, where the vent hood goes, cord exits, and the pattern revision |
+| `cut.dxf` | every piece at 1:1 for the CNC table. CUT layer: the cut line (with seam allowances and hem) and the air vent openings. PEN layer: the stitch line, the hem fold line, matching marks, "P5 SKIRT-RIGHT", "TO P2 WALL" at each seam, the UP arrow, where the vent hood goes, cord exits, where the sewn-in label goes (a LABEL rectangle) and the pattern revision |
 | `cut.svg` | the same, to look at or print at 100 % |
-| `cutting-list.pdf` | every piece with its number, quantity, size and area, and about how much fabric it takes on the roll |
+| `cutting-list.pdf` | every piece with its number, quantity, size and area, about how much fabric it takes on the roll, and on which piece the sewn-in label goes |
 | `finished.json` | the same data for the web app |
 
 `cover run` does this too, as its last step.
@@ -34,5 +34,13 @@ writes the pieces as they are cut:
   least 10 cm from a vertical seam. The opening is cut out of the skirt piece; the hood and the
   membrane are separate pieces in the list. If the skirt is too low for a vent, you get a
   warning.
+- **Sewn-in label** (Rens, 11 Dec 2026, ADR-184; `features.sew_label_*`): a rectangle the
+  label's size, 5 × 2.5 cm, with LABEL in it, on the pen layer of the piece at the cover's
+  front, at its right end as you look at the front of the furniture: its right side 5 cm in from
+  the seam (or from where a rounded corner turns away; a round cover: 45 degrees to the right of
+  straight ahead), its bottom 5 cm above the hem line (the finished lower edge of the cover, not
+  the cut edge). It keeps clear of the vents, an open side's zipper and the other pen marks:
+  if something is in the way it moves along the piece and the export says so. No room at all:
+  a warning, and the check "sew-in label" fails. Size and distances are still to confirm.
 
 All of these are still to confirm (see `docs/QUESTIONS.md`); changing one is a one-line edit.
