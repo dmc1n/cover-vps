@@ -176,6 +176,26 @@ def test_app_db_is_group_readable_only_in_a_shared_data_folder(tmp_path: Path) -
     assert stat.S_IMODE((shared / "app.db").stat().st_mode) == 0o660
 
 
+def test_app_db_opens_for_the_group_when_another_account_owns_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After the move app.db belongs to `cover`; the crons as `dev` (group) may not chmod it.
+    With the mode already right Auth opens it without a chmod (round 11 Dec 2026)."""
+    from coverapi.auth import Auth
+
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o2770)
+    Auth(shared / "app.db")
+
+    def refused(self: Path, *a: Any, **k: Any) -> None:
+        raise PermissionError(1, "Operation not permitted", str(self))
+
+    monkeypatch.setattr(Path, "chmod", refused)
+    Auth(shared / "app.db")  # no chmod: the mode is already 0660
+    assert stat.S_IMODE((shared / "app.db").stat().st_mode) == 0o660
+
+
 def test_the_drawings_index_is_read_from_the_data_first(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

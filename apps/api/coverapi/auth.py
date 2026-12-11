@@ -263,8 +263,12 @@ class Auth:
             db.executescript(SCHEMA)
         # only this account may read it (ADR-048); in a data folder shared with a group (setgid,
         # /srv/cover/data: the service as `cover`, the scripts and crons as `dev`, ADR-182) that
-        # group too, else the crons could not open the users, mail or questions
-        db_path.chmod(0o660 if db_path.parent.stat().st_mode & stat.S_ISGID else 0o600)
+        # group too, else the crons could not open the users, mail or questions. Only when the
+        # mode differs: after the move app.db belongs to `cover`, and a chmod by the crons as
+        # `dev` (not the owner) is refused even when the mode is already right (round 11 Dec 2026)
+        want = 0o660 if db_path.parent.stat().st_mode & stat.S_ISGID else 0o600
+        if stat.S_IMODE(db_path.stat().st_mode) != want:
+            db_path.chmod(want)
 
     def _db(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
