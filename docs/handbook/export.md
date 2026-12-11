@@ -32,7 +32,9 @@ writes the pieces as they are cut:
   model is cut along its own creases (`seams.given_crease_deg`, ADR-100).
 - **Air vents:** 25 × 22 cm, 5 cm above the hem, one per full metre of hem, spread evenly, at
   least 10 cm from a vertical seam. The opening is cut out of the skirt piece; the hood and the
-  membrane are separate pieces in the list. If the skirt is too low for a vent, you get a
-  warning.
+  membrane are separate pieces in the list. The hood is tapered as on the T1 drawing (ADR-185):
+  a 27 x 3 cm straight strip at its open lower edge holding the logo, then its sides taper to a
+  25 cm top edge, 25 cm high in all (`features.vent_hood_*`, cut sizes, to confirm). If the
+  skirt is too low for a vent, you get a warning.
 
 All of these are still to confirm (see `docs/QUESTIONS.md`); changing one is a one-line edit.

@@ -57,7 +57,10 @@ one-line edit there.
   for one per metre never wider than 90 degrees, a short piece beside its side's vent a note, ADR-155). By hand
   (`features.vent_positions`) a vent may go one panel up, over the seam on top of a low wall (D1/D2, ADR-142), or at a height given as "piece@fraction@cm" (L3, ADR-144). Built as a cut opening with a hood of extra fabric holding a plastic insert
   that keeps it open, and a membrane inside against dirt (`features.vent_*`, pieces in M5).
-  The logo's frame lies centred along the hood's open lower edge (the vent's long bottom side),
+  The hood is cut tapered as on Wahab's T1 drawing (Rens/Kevin, 11 Dec 2026, ADR-185;
+  `features.vent_hood_*`, cut sizes to confirm): a 270 x 30 mm strip at its open lower edge,
+  the sides tapering to a 250 mm top edge, the opening's height + 30 mm high (250).
+  The logo's frame lies centred in that strip, along the vent's long bottom side,
   upright; the hood is marked TOP / OPEN EDGE with an UP arrow (owner, 16 Oct 2026, T1, ADR-146;
   `features.vent_logo_*`). The 3D view shows it from finished.json (Show ▾ → Logo).
 - Machine make and model, and its DXF conventions (layer names, whether it draws TEXT entities

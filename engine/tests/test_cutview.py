@@ -151,7 +151,7 @@ def test_compare_two_revisions(tmp_path: Path) -> None:
     """The vent logo moved (ADR-146) is a pen-only change; a bigger top is a size change; the
     revision stamp alone is no change."""
     a, _ = model(tmp_path / "a")
-    b, _ = model(tmp_path / "b", **{"features.vent_logo_above_edge_mm": 120})
+    b, _ = model(tmp_path / "b", **{"features.vent_logo_width_mm": 80})
     ma = cv.render(a.read_bytes(), *SETTINGS)[1]
     mb = cv.render(b.read_bytes(), *SETTINGS)[1]
     out = cv.compare(ma, mb, 1.0)

@@ -565,6 +565,45 @@ def logo_checks(model_dir: Path, params: EffectiveParams) -> list[dict[str, Any]
     return [_check("vent logo", not bad, "; ".join(bad) or results[0][1])]
 
 
+def hood_checks(model_dir: Path, params: EffectiveParams) -> list[dict[str, Any]]:
+    """The vent hood is tapered as on the T1 drawing (Rens/Kevin, Wahab's redraw of 2 Dec 2026,
+    owner 11 Dec 2026: "de vents lijken nog niet tapered te zijn op de cut patterns"; ADR-185):
+    finished.json's hood outline is the one `finish.hood_outline` gives for this cover's
+    parameters, a straight strip at the open lower edge and the sides tapering to the top edge.
+    An export before ADR-185 (a rectangle) fails until exported again."""
+    try:
+        fin = json.loads((model_dir / "finished.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    hoods = [p for p in fin.get("pieces", []) if p.get("name") == "vent-hood"]
+    if not hoods:
+        return []
+    from coverengine.finish.finish import MM_PER_CM as CM
+    from coverengine.finish.finish import hood_dims, hood_outline
+
+    want = hood_outline(params)
+    bad = []
+    for h in hoods:
+        try:
+            cut = np.asarray(h["cut_mm"], dtype=np.float64)
+        except (KeyError, TypeError, ValueError):
+            bad.append("the hood's outline is not readable")
+            continue
+        if cut.shape != want.shape or not np.isfinite(cut).all():
+            bad.append(f"{len(cut)} corners, not the tapered hood's {len(want)}: export again")
+            continue
+        # the same outline, wherever the export put it
+        off = float(np.abs((cut - cut.min(axis=0)) - (want - want.min(axis=0))).max())
+        if off > 1.0:  # param-ok: mm, the same outline
+            bad.append(f"{off:.0f} mm off the tapered hood (ADR-185): export again")
+    if bad:
+        return [_check("vent hood", False, "; ".join(bad))]
+    bottom, top, height, strip = hood_dims(params)
+    return [_check("vent hood", True, (f"tapered: {bottom / CM:g} cm at the open edge, "
+                                       f"{top / CM:g} cm at the top, {height / CM:g} cm high, "
+                                       f"a {strip / CM:g} cm logo strip"))]  # fmt: skip
+
+
 def logo_on_long_bottom_side(hood: dict[str, Any]) -> tuple[bool, str]:
     """Whether a vent hood's logo frame (`logo_mm`) lies centred along the hood's lower edge,
     upright: wider than high, centred across the hood, in the half by the open lower edge (the
@@ -851,6 +890,7 @@ def measure(model_dir: Path, params: EffectiveParams, write: bool = True) -> dic
     checks += plan_checks(model_dir, params)
     checks += vent_checks(model_dir, params, write)
     checks += logo_checks(model_dir, params)
+    checks += hood_checks(model_dir, params)
     checks += open_side_checks(model_dir, params)
     checks += open_seam_checks(model_dir, params)
     checks += kink_checks(model_dir, params)
