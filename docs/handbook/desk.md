@@ -6,8 +6,8 @@ or marked produced is listed for the workshop, with its files and how it fitted,
 **Work → Workshop** ([workshop.md](workshop.md)); nothing can be approved there.
 
 - **The queue** puts orders waiting for approval first, whatever the sort or AI scores.
-  They have an **ORDER #n** tag, with **B2B** for a business order. An approver can press
-  **Approve** in the queue once the cutting file is built. Before that it says
+  They have an **ORDER #n** tag, with **B2B** for a business order. Rens and Wout can press
+  **Approve** in the queue once the cutting file is built; an order needs both approvals too. Before that it says
   **being calculated…**. A catalogue cover keeps its approval if its current cut is unchanged.
   Then come the other covers that need a person:
 
@@ -30,6 +30,8 @@ or marked produced is listed for the workshop, with its files and how it fitted,
   On each row and on the card's head a small chip says it: **Changed 12 Oct** (the studio
   changed it after the last remark; the date is the change) or **Not changed yet** (orange:
   your last remark is newer than the studio's last change). No chip: nobody left a remark.
+  A cover one of the two approvers approved has a chip **Rens ✓ · Wout** (who approved, who
+  is still missing; hover it for when).
 - **The card** (`#/work/desk/<cover>`) has four tabs, each with its own address:
   - **Check**: the latest rejection and what happened since; the drawing (click to enlarge)
     beside our cover in 3D (the **Vents** toggle shows the air vents, Show ▾ → **Logo** each
@@ -51,7 +53,25 @@ or marked produced is listed for the workshop, with its files and how it fitted,
 - **Who decides:** admins, users marked **may approve**, and the user names in
   `desk.approvers` (Rens, Rick and Wouter). See Settings → Rules & defaults → Desk & approval.
   The workshop login never approves, even if its name is in that list (ADR-128).
-- **One approval:** the Desk is the only approval. The cover page's separate
+- **Two approvals: Rens and Wout** (Rick, 11 Dec 2026, Rens's feedback; ADR-183;
+  `desk.required_approvers: "rens,wout"`). A cover is approved only when **both** pressed
+  Approve for the same cutting file, separately and in any order. After the first approval
+  the cover still waits: the card's head shows **Rens ✓ · Wout**, the history says
+  "approval 1 of 2: waiting for Wout", the message says **Your approval is in: waiting for
+  Wout**, and the card stays open. Nothing is stamped and the DXF stays locked until the
+  second approval; then the cover is approved by "Rens … and Wouter …", the drawings are
+  stamped and the DXF is released. This holds for every cover: drawings, catalogue covers,
+  shop orders (the quick approval in the queue) and arrangements.
+  - Other approvers and admins (Rick and others) can still comment, reject, correct, add a fit
+    and mark produced, but their **Approve** is greyed out with the reason ("Approval needs
+    Rens and Wout"); the server refuses it too.
+  - Approving twice yourself is refused ("you already approved this cutting file: waiting
+    for Wout"); the button says so.
+  - A changed cutting file cancels a half approval: both look again. A **Reject** by anyone
+    clears the half approvals. **Undo** takes back the last approval like any other step.
+  - Covers approved before 11 Dec 2026 stay approved; nobody needs to approve them again.
+  - An empty `desk.required_approvers` brings back one approval by any approver.
+- **One approval place:** the Desk is the only approval. The cover page's separate
   definitive-drawing approval is retired. Old approvals stay visible as history. A Desk
   approval stamps the size drawing and cutting list, when available, with
   `APPROVED <name> <date> revision <n>` on every page. Download **Approved size drawing**
@@ -63,7 +83,9 @@ or marked produced is listed for the workshop, with its files and how it fitted,
   or start the AI.
 - **The actions** (the decision bar at the bottom of the card; the after-sewing ones under
   **After sewing ▾**):
-  - **Approve** (key `a`): the catalogue status becomes "checked". The approval stamps the
+  - **Approve** (key `a`): with the second of the two approvals the catalogue status
+    becomes "checked"; the first one leaves the cover waiting (above). Under the button it
+    says whose approval is still missing. The approval stamps the
     size drawing and the cutting list, which can take from a few seconds to a minute: the
     button says **Approving…** and every action waits until it is done. Then a message at
     the top right says **Approved: <cover>**, the counts and the list follow, and the next

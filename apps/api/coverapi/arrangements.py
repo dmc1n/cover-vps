@@ -135,6 +135,8 @@ def install(app: FastAPI, store: Any, jobs: Any) -> None:
             **{k: {f: st[k][f] for f in short if f in st[k]} if st.get(k) else None for k in keep},
             "at_desk": (d / "desk.json").is_file() and st["status"] != "new",
             "dxf_ok": desk.dxf_allowed(d, params()),
+            # Rens's and Wout's approvals while it waits (ADR-183)
+            "approvals": desk.approvals_state(d, st, params()),
             "last": last and {k: last.get(k) for k in ("action", "by", "time", "text")},
         }
 

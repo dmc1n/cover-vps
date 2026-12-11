@@ -71,8 +71,9 @@ See [workshop.md](workshop.md) and [navigation.md](navigation.md).
 
 ## Approving at the Desk (ADR-128)
 
-The Desk is the only approval. The cover page's separate definitive-drawing approval is
-retired; old approvals remain as history. Its approval card shows who approved at the Desk,
+The Desk is the only approval, and it takes two: Rens and Wout each approve the same cutting
+file (`desk.required_approvers`, ADR-183; see [desk.md](desk.md)). The cover page's separate
+definitive-drawing approval is retired; old approvals remain as history. Its approval card shows who approved at the Desk,
 when and which revision. **Its Desk card** opens that card. An editor or admin can use
 **Send to the Desk for approval** when it is not already waiting there; the approvers get
 a mail with the link.

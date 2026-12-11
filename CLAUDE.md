@@ -314,7 +314,7 @@ apps/api/coverapi/shipping.py              a consumer order's delivery: the carr
 <website>/b2b, Shop → B2B customers         the B2B shop: business logins, own prices ex VAT, orders on account with atomic checkout, retry keys and restart dispatch recovery (ADR-104)
 apps/web/e2e/b2b.py                         the B2B shop in a real browser (ADR-104; usage in its docstring)
 apps/web/e2e/measure.py                     Measure, Vent sizes, the check list and measured fits in a real browser (ADR-111)
-Arrangements → Send to the Desk; Desk → ARR   an arrangement approved by Rens or Wout; a change reopens it; DXF after approval (ADR-115)
+Arrangements → Send to the Desk; Desk → ARR   an arrangement approved by Rens and Wout (ADR-183); a change reopens it; DXF after approval (ADR-115)
                                             approval requires cut.dxf; missing approval fingerprints require reapproval
 COVER_DATA_DIR=~/cover-data uv run python scripts/desk_arrangements.py [--apply] [--only a,b]   the existing arr-* to "ready for approval" (ADR-115)
 COVER_DATA_DIR=~/cover-data uv run python scripts/desk_definitive.py --dry-run|--apply [--only a,b] [--json OUT]
@@ -532,6 +532,12 @@ The Desk's approval is the only approval (ADR-128: the cover page's definitive d
 retired; a Desk approval stamps sizes.pdf and cutting-list.pdf into approved/). Every cover's
 cutting-table DXF waits for it (`desk.gate_scope: all`; drawings, arrangements, SUNS, barbecues,
 orders). Desk approvals record the cut fingerprint (ADR-120); changed cuts return to waiting.
+It takes two approvals (ADR-183; Rick, 11 Dec 2026, Rens's feedback): every name in
+`desk.required_approvers` ("rens,wout") approves the same cut fingerprint, separately, kept per
+person in desk.json's `approvals`; only the last one approves (status, `approved`, stamps, order,
+regression snapshot, DXF). Others' approve is refused (403); a changed cut drops a half approval,
+a reject clears them; empty = one approval. apps/api tests run with it empty (conftest.py) unless
+they ask for the `two_approvals` fixture (test_desk_two_approvals.py).
 Historical DXFs require an approved fingerprint. Every approval is also a regression reference
 (<data>/regression, ADR-161): an engine change that moves an approved cover's numbers shows in
 `scripts/regression_check.py` until a person accepts it. Earlier approvals are grandfathered lazily or

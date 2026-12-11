@@ -19,7 +19,8 @@ groups per cover, 7 Dec 2026), in Chromium.
 Run against a running studio with a scratch data copy (never the live data) holding a cover with
 open sides and a Desk card (drawing-s46, its group aspen; a second cover in another group), the
 users rens (editor, --approve), vera (editor), vic (viewer) and bench (workshop), all with the
-password below:
+password below. With `desk.required_approvers` set (Rens and Wout, ADR-183) add wout (editor,
+--approve) too: the cover is approved once both approved by the API.
 
     docker run --rm --network host -v "$PWD:/repo:ro" -v "$PWD/out/zip-group:/shots" \\
       -e COVER_E2E_URL=http://127.0.0.1:18223 -e COVER_E2E_MODEL=drawing-s46 \\
@@ -87,6 +88,10 @@ async def main() -> None:
         _, rens = await as_user("rens")
         if await status(rens) not in ("approved", "produced"):
             r = await rens.request.post(f"{URL}/api/desk/{MODEL}", data={"action": "approve"})
+            assert r.ok or r.status == 409, await r.text()  # 409: Rens approved before
+        if await status(rens) not in ("approved", "produced"):  # Wout's approval too (ADR-183)
+            _, wout = await as_user("wout")
+            r = await wout.request.post(f"{URL}/api/desk/{MODEL}", data={"action": "approve"})
             assert r.ok, await r.text()
         assert await status(rens) == "approved"
         before = hashes()

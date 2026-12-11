@@ -90,6 +90,17 @@ interface Item {
   last_remark_time?: number | null;
   last_change_time?: number | null;
   open_remark?: boolean;
+  /** each required approver's approval while the cover waits (ADR-183); null with one
+   * approval or once decided */
+  approvals?: Approval[] | null;
+}
+/** One person's part of the two approvals (ADR-183): Rens ✓ · Wout */
+interface Approval {
+  name: string;
+  label: string;
+  ok: boolean;
+  by: string | null;
+  time: number | null;
 }
 interface Spend {
   month_eur: number;
@@ -103,6 +114,12 @@ interface Queue {
   avg_score: number | null;
   spend: Spend | null;
   can_approve: boolean;
+  /** whose approvals together approve a cover (ADR-183): ["Rens", "Wout"]; [] = one */
+  approval_needs?: string[];
+  /** this user's approve counts (an approver outside approval_needs comments and rejects) */
+  approve_counts?: boolean;
+  /** this user's name, to find their own part in `approvals` */
+  me?: string;
   /** the workshop login: a fit, a comment, pictures; never approve (ADR-128) */
   can_note?: boolean;
   reasons: string[];
@@ -129,6 +146,8 @@ interface Hist {
   measured?: MeasuredRow[]; // with a fit: measured on the sewn cover (ADR-111)
 }
 interface Card extends Item {
+  /** this user approved this cut and waits for the others (ADR-183) */
+  approved_by_me?: boolean;
   desk: {
     status: string;
     approved?: { by: string; time: number };
@@ -369,6 +388,68 @@ function RemarkChip({ item }: { item: Item }) {
   );
 }
 
+/** The names in words: "Wout", "Rens and Wout". */
+function names(labels: string[]): string {
+  return labels.length < 2
+    ? (labels[0] ?? "")
+    : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+}
+
+/** Whose approvals are still missing (ADR-183). */
+function missingOf(approvals: Approval[] | null | undefined): string[] {
+  return (approvals ?? []).filter((a) => !a.ok).map((a) => a.label);
+}
+
+/** Why this user's approve is not possible, or "" when it is (ADR-183): an approver outside
+ * the required names, or one who already approved this cut. */
+function approveBlock(
+  needs: string[] | undefined,
+  counts: boolean | undefined,
+  approvals: Approval[] | null | undefined,
+  me: string | undefined,
+  mine?: boolean,
+): string {
+  if (needs?.length && counts === false)
+    return `Approval needs ${names(needs)}: your approve does not count here (comment or reject instead)`;
+  const own = (approvals ?? []).find((a) => a.name === me);
+  if (mine || own?.ok) {
+    const missing = missingOf(approvals);
+    return `You approved this cutting file${missing.length ? `: waiting for ${names(missing)}` : ""}`;
+  }
+  return "";
+}
+
+/** "Rens ✓ · Wout": a cover half approved, in the list and on its card (ADR-183). Nothing
+ * until someone approved. */
+function ApprovalsChip({
+  approvals,
+  always = false,
+}: {
+  approvals?: Approval[] | null;
+  always?: boolean;
+}) {
+  if (!approvals?.length) return null;
+  const done = approvals.filter((a) => a.ok);
+  if (!done.length && !always) return null;
+  const missing = missingOf(approvals);
+  const each = approvals.map((a) =>
+    a.ok
+      ? `${a.label} ✓ (${a.by ?? a.label}${a.time ? `, ${when(a.time)}` : ""})`
+      : `${a.label} waiting`,
+  );
+  const wait = missing.length ? `. The DXF waits for ${names(missing)}.` : "";
+  const title = `${done.length} of ${approvals.length} approved: ${each.join(", ")}${wait}`;
+  return (
+    <StatusChip
+      status="waiting"
+      className="d-remark-chip d-approvals"
+      title={title}
+    >
+      {approvals.map((a) => (a.ok ? `${a.label} ✓` : a.label)).join(" · ")}
+    </StatusChip>
+  );
+}
+
 type Toast = { text: string; kind: "ok" | "err" | "busy"; n: number };
 
 export function Desk({
@@ -486,8 +567,17 @@ export function Desk({
       "busy",
     );
     try {
-      await getJSON(`/api/desk/${i.id}`, { action: "approve", cut: i.cut });
-      const done = `Approved order ${i.order?.order}: ${i.code}`;
+      const res = await getJSON<{ status: string }>(`/api/desk/${i.id}`, {
+        action: "approve",
+        cut: i.cut,
+      });
+      const left = (q?.approval_needs ?? []).filter(
+        (n) => n.toLowerCase() !== q?.me,
+      );
+      const done =
+        res.status === "approved"
+          ? `Approved order ${i.order?.order}: ${i.code}`
+          : `Your approval of order ${i.order?.order} is in: waiting for ${names(left)}`;
       setQuickMsg(done);
       notify(done, "ok");
     } catch (e) {
@@ -761,6 +851,7 @@ export function Desk({
                     <Pill status={i.status} arrangement={i.arrangement} />
                   </div>
                   <RemarkChip item={i} />
+                  <ApprovalsChip approvals={i.approvals} />
                   {i.order && (
                     <div className="d-order" data-testid="desk-order">
                       <span
@@ -774,9 +865,27 @@ export function Desk({
                         (i.built ? (
                           <button
                             className="d-btn d-primary d-small"
-                            title="The order's quick approval: the DXF follows at once"
+                            title={
+                              approveBlock(
+                                q.approval_needs,
+                                q.approve_counts,
+                                i.approvals,
+                                q.me,
+                              ) ||
+                              (missingOf(i.approvals).length
+                                ? `The order's quick approval: missing ${names(missingOf(i.approvals))}; the DXF follows once all approved`
+                                : "The order's quick approval: the DXF follows at once")
+                            }
                             data-testid="desk-quick-approve"
-                            disabled={!!quickBusy}
+                            disabled={
+                              !!quickBusy ||
+                              !!approveBlock(
+                                q.approval_needs,
+                                q.approve_counts,
+                                i.approvals,
+                                q.me,
+                              )
+                            }
                             aria-busy={quickBusy === i.id}
                             onClick={(e) => {
                               e.stopPropagation();
@@ -849,6 +958,8 @@ export function Desk({
               id={selected}
               tab={DESK_TABS.some(([t]) => t === tab) ? tab : "check"}
               canAct={q.can_approve}
+              approvalNeeds={q.approval_needs ?? []}
+              approveCounts={q.approve_counts !== false}
               canNote={!!q.can_note}
               reasons={q.reasons}
               picturesMax={q.pictures_max ?? 8}
@@ -955,9 +1066,14 @@ function CardView({
   rev = 0,
   flash = "",
   canNote = false,
+  approvalNeeds = [],
+  approveCounts = true,
 }: {
   id: string;
   tab: string;
+  /** whose approvals together approve a cover, and whether this user's counts (ADR-183) */
+  approvalNeeds?: string[];
+  approveCounts?: boolean;
   flash?: string;
   /** reload the card (a quick approval in the queue changed it) */
   rev?: number;
@@ -1109,6 +1225,16 @@ function CardView({
   const [msgErr, setMsgErr] = useState(false);
   const busyRef = useRef(false);
   const code = card?.code ?? id;
+  // the two approvals (ADR-183): whose is still missing, and why this user's approve is not
+  // possible (not one of them, or already approved this cut)
+  const missing = missingOf(card?.approvals);
+  const approveWhy = approveBlock(
+    approvalNeeds,
+    approveCounts,
+    card?.approvals,
+    undefined,
+    card?.approved_by_me,
+  );
   const act = useCallback(
     async (
       body: Record<string, unknown>,
@@ -1133,7 +1259,19 @@ function CardView({
       try {
         // an approval is for the cutting file shown on this card (security audit, 9 Dec 2026)
         const sent = action === "approve" ? { ...body, cut: card?.cut } : body;
-        await getJSON(`/api/desk/${id}`, sent);
+        const res = await getJSON<{ status?: string; approvals?: object }>(
+          `/api/desk/${id}`,
+          sent,
+        );
+        // one of the two approvals (ADR-183): said so, and the card stays for the next look
+        if (action === "approve" && res?.status !== "approved") {
+          const have = Object.keys(res?.approvals ?? {});
+          const left = approvalNeeds.filter(
+            (n) => !have.includes(n.toLowerCase()),
+          );
+          done = `Your approval is in: waiting for ${names(left)}`;
+          next = false;
+        }
       } catch (e) {
         const m = failText(`${ACTION_NAME[action] ?? action} ${code}`, e);
         setMsg(m);
@@ -1222,6 +1360,7 @@ function CardView({
       const done = ["approved", "produced"].includes(card.desk.status);
       if (e.key === "a") {
         if (done) notify(`${card.code} is already ${card.desk.status}`, "ok");
+        else if (approveWhy) notify(approveWhy, "err");
         else act({ action: "approve" }, "Approved", true, "Approving…");
       }
       if (e.key === "r") openDialog("reject");
@@ -1236,7 +1375,7 @@ function CardView({
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [canAct, canNote, card, act, dialog, zoom, notify]);
+  }, [canAct, canNote, card, act, dialog, zoom, notify, approveWhy]);
 
   if (!card) return <div className="d-card d-loading">{msg || "Loading…"}</div>;
   const ck = card.check;
@@ -1374,6 +1513,7 @@ function CardView({
           )}
           <Pill status={st.status} arrangement={!!arr} />
           <RemarkChip item={card} />
+          <ApprovalsChip approvals={card.approvals} always />
           {!workshopLogin && (
             <IconLink
               icon="open"
@@ -1854,12 +1994,16 @@ function CardView({
                   disabled={
                     !!busy ||
                     st.status === "approved" ||
-                    st.status === "produced"
+                    st.status === "produced" ||
+                    !!approveWhy
                   }
                   title={
                     st.status === "approved" || st.status === "produced"
                       ? `Already ${st.status}`
-                      : undefined
+                      : approveWhy ||
+                        (missing.length
+                          ? `Still missing: ${names(missing)}'s approval; the DXF follows once ${names(approvalNeeds)} approved`
+                          : undefined)
                   }
                   onClick={() =>
                     act({ action: "approve" }, "Approved", true, "Approving…")
@@ -1874,6 +2018,18 @@ function CardView({
                   ) : (
                     <>
                       Approve <kbd>a</kbd>
+                      {missing.length > 0 &&
+                        st.status !== "approved" &&
+                        st.status !== "produced" && (
+                          <span className="d-btn-sub">
+                            {approveWhy ? "" : "missing: "}
+                            {approveWhy && card.approved_by_me
+                              ? `waiting for ${names(missing)}`
+                              : approveWhy
+                                ? `needs ${names(approvalNeeds)}`
+                                : names(missing)}
+                          </span>
+                        )}
                     </>
                   )}
                 </button>

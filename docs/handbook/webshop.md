@@ -32,7 +32,7 @@ fire table) or a box with a hipped roof (all others): every part of the top slop
 **cold** barbecue only (the canvas is not heat-proof).
 
 "We already make a cover for your Big Green Egg Large in nest": a BBQ cover of our catalogue
-(a `bbq-…` model) is offered once Rens or Wout approve it at the Desk and its cover.json says
+(a `bbq-…` model) is offered once Rens and Wout both approved it at the Desk (ADR-183) and its cover.json says
 which product it answers to: `"match": {"kind": "bbq_kamado", "name": "Big Green Egg Large in
 nest"}`. The B2B shop has the same products and lists the approved BBQ covers in its
 catalogue. The products, their fields and ranges are in `config/quote_products.json`
