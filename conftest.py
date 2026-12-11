@@ -39,6 +39,17 @@ SLOW = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _no_live_data(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """No test reads or writes the server's data folder (11 Dec 2026): without COVER_DATA_DIR the
+    AI ledger (`coverengine.spend`) and scripts fall back to ~/cover-data, the live data, so the
+    photo-suggestion tests appended to its usage/ ledger until the move to user `cover` refused
+    it (ADR-182). Every test gets an empty scratch folder; a test that sets its own wins."""
+    monkeypatch.setenv("COVER_DATA_DIR", str(tmp_path_factory.mktemp("cover-data")))
+
+
 def pytest_configure(config: Any) -> None:
     config.addinivalue_line("markers", "timing: asserts a duration; run apart from the rest")
     config.addinivalue_line("markers", "slow: 15 s or more; left out by make test-fast")

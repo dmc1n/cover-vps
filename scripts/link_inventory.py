@@ -141,6 +141,9 @@ def main() -> None:
     parser.add_argument("--json", type=Path, metavar="OUT.json")
     args = parser.parse_args()
     models = Path(args.models).expanduser()
+    if args.json is not None:  # refused before any reading or writing (ADR-129)
+        guard_staging_output(args.json.expanduser().parent)
+        guard_staging_output(args.json.expanduser(), src=models)
     result = inventory(models)
     print_inventory(result)
     if args.json is not None:
