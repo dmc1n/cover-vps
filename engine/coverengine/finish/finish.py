@@ -40,6 +40,7 @@ MM_PER_M = 1000.0  # param-ok: unit conversion
 MM_PER_CM = 10.0  # param-ok: unit conversion
 # Pen mark sizes, in label heights.
 MARK_LENGTH = 2.0  # param-ok: layout, cord exit mark length in label heights
+STRAIGHT_ON = 1e-9  # param-ok: two segments' unit directions this parallel meet in no corner
 
 
 @dataclass
@@ -1012,15 +1013,65 @@ def centred(text: str, at: Array, height: float) -> tuple[str, Array, float]:
     return text, at - [text_width(text, height) / 2, height / 2], height
 
 
-def hood_size(params: EffectiveParams) -> tuple[float, float]:
-    """The vent hood piece (one size for every vent of a cover): the opening's width plus a seam
-    allowance each side, the opening's height plus `features.vent_hood_depth_mm` plus the top
-    seam's allowance (its lower edge is open)."""
-    a = _p(params, "stitching.allowance_mm")
+def hood_dims(params: EffectiveParams) -> tuple[float, float, float, float]:
+    """The vent hood piece's cut sizes (one hood for every vent of a cover; Rens/Kevin, T1
+    drawing by Wahab, 2 Dec 2026, ADR-185): its open lower edge's width, its top edge's width
+    (sewn to the cover), its height, and the height of the straight strip at the open lower edge
+    that holds the logo. The height is the opening's (`features.vent_height_mm`) plus
+    `features.vent_hood_over_opening_mm`, so a cover with lower vents gets a shorter taper; the
+    widths stay. An opening lowered on a low piece keeps the cover's hood (owner, 1 Oct 2026)."""
+    over = _p(params, "features.vent_hood_over_opening_mm")
+    height = _p(params, "features.vent_height_mm") + over
+    strip = min(_p(params, "features.vent_hood_strip_mm"), height)
     return (
-        _p(params, "features.vent_width_mm") + 2 * a,
-        _p(params, "features.vent_height_mm") + _p(params, "features.vent_hood_depth_mm") + a,
+        _p(params, "features.vent_hood_bottom_width_mm"),
+        _p(params, "features.vent_hood_top_width_mm"),
+        height,
+        strip,
     )
+
+
+def hood_size(params: EffectiveParams) -> tuple[float, float]:
+    """The vent hood piece's bounding box: its widest width and its height (ADR-185)."""
+    bottom, top, height, _ = hood_dims(params)
+    return max(bottom, top), height
+
+
+def hood_outline(params: EffectiveParams) -> Array:
+    """The hood's cut outline (ADR-185), counter-clockwise from the open lower edge's left end:
+    a straight strip of the bottom width `strip` high, then the sides taper straight to the top
+    edge, centred. x runs along the open lower edge, y up from it to the top edge."""
+    bottom, top, height, strip = hood_dims(params)
+    width = max(bottom, top)
+    lo, hi = (width - bottom) / 2, (width - top) / 2
+    return np.array([[lo, 0.0], [width - lo, 0.0], [width - lo, strip], [width - hi, height],
+                     [hi, height], [lo, strip]])  # fmt: skip
+
+
+def _inset_open(line: Array, d: float) -> Array:
+    """An open polyline running clockwise round a piece (inside on its right) moved `d` inward,
+    each corner where the moved segments meet (mitred); its ends stay on the lines through the
+    first and last segments, as far along as the original ends. Repeated points are dropped."""
+    pts = [line[0]]
+    for q in line[1:]:
+        if float(np.linalg.norm(q - pts[-1])) > SIMPLIFY_MM:
+            pts.append(q)
+    seg = np.asarray(pts, dtype=np.float64)
+    dirs = np.diff(seg, axis=0)
+    dirs /= np.linalg.norm(dirs, axis=1)[:, None]
+    normals = np.column_stack([dirs[:, 1], -dirs[:, 0]])  # the right of the direction: inside
+    out = [seg[0] + normals[0] * d]
+    for k in range(1, len(dirs)):
+        p0, u0 = seg[k] + normals[k - 1] * d, dirs[k - 1]
+        p1, u1 = seg[k] + normals[k] * d, dirs[k]
+        den = u0[0] * u1[1] - u0[1] * u1[0]
+        if abs(den) < STRAIGHT_ON:  # straight on: one point
+            out.append(p1)
+            continue
+        t = ((p1[0] - p0[0]) * u1[1] - (p1[1] - p0[1]) * u1[0]) / den
+        out.append(p0 + u0 * t)
+    out.append(seg[-1] + normals[-1] * d)
+    return np.asarray(out, dtype=np.float64)
 
 
 def logo_frame(params: EffectiveParams) -> Array | None:
@@ -1028,16 +1079,20 @@ def logo_frame(params: EffectiveParams) -> Array | None:
     y up from its open lower edge to its top edge, the one sewn to the cover); closed, five
     points, bottom left first. None when the vents carry no logo (`features.vent_logo`).
 
+    It lies centred in the hood's straight strip at the open lower edge (the T1 drawing writes
+    LOGO there, ADR-185), along the vent's long bottom side, upright (owner, 16 Oct 2026,
+    ADR-146); never taller than the strip.
+
     The one place the frame is computed: the PEN layer of cut.dxf draws it on the hood
     (`_vent_pieces`) and the 3D view shows it where the sewn hood puts it (`logo_on_cover`,
     ADR-146)."""
     if not params["features.vent_logo"]:
         return None
     width, _ = hood_size(params)
-    lw, lh = _p(params, "features.vent_logo_width_mm"), _p(params, "features.vent_logo_height_mm")
-    # owner, 16 Oct 2026 (T1): centred along the vent's long bottom side, upright; it sat by the
-    # hood's sewn top edge, the short side of the piece
-    cx, cy = width / 2, _p(params, "features.vent_logo_above_edge_mm")
+    _, _, _, strip = hood_dims(params)
+    lw = _p(params, "features.vent_logo_width_mm")
+    lh = min(_p(params, "features.vent_logo_height_mm"), strip)
+    cx, cy = width / 2, (strip - lh) / 2
     return np.array([[cx - lw / 2, cy], [cx + lw / 2, cy], [cx + lw / 2, cy + lh],
                      [cx - lw / 2, cy + lh], [cx - lw / 2, cy]])  # fmt: skip
 
@@ -1047,11 +1102,12 @@ def logo_on_cover(rect: Array, params: EffectiveParams) -> Array | None:
     on and hangs down over the opening `rect` (bottom start, bottom end, top end, top start, in
     the panel's flat coordinates): the hood's top stitch line on the ring a seam allowance
     above the opening (the PEN line where the hood's edge goes), the hood centred on the
-    opening. Its sides are sewn down the ring's sides, so its open lower edge reaches the ring's
-    bottom and the extra length stands out as the hood's bulge: a point of the hood lies on the
-    cover that share of the ring's height under the stitch line that it lies of the hood's
-    length on the piece. The frame's points keep their order (bottom left first, as on the
-    hood)."""
+    opening. Its sides are sewn down the ring's sides, so its open lower edge (the logo strip,
+    ADR-185) reaches the ring's bottom and any extra length stands out as the hood's bulge: a
+    point of the hood lies on the cover that share of the ring's height under the stitch line
+    that it lies of the hood's length on the piece; across, its place from the hood's middle
+    is kept (the hood is symmetric). The frame's points keep their order (bottom left first,
+    as on the hood)."""
     frame = logo_frame(params)
     if frame is None:
         return None
@@ -1090,15 +1146,21 @@ def _vent_pieces(count: int, params: EffectiveParams, start: int) -> list[Piece]
         )
 
     hw, hh = hood_size(params)
+    _, _, _, strip = hood_dims(params)
     hood = rect("vent-hood", start, hw, hh, "vent hood, holds the plastic insert (to confirm)")
+    # tapered (Rens/Kevin, T1 drawing by Wahab, 2 Dec 2026, ADR-185): a straight strip at the
+    # open lower edge, the sides tapering to the top edge sewn to the cover
+    hood.cut = hood_outline(params)
     # which way up it is sewn (T1, 16 Oct 2026: the hood had no mark of it): the stitch lines
     # along its top and sides, open at the bottom; TOP, an UP arrow and OPEN EDGE; its name in
-    # the middle, out of the logo's way
-    hood.pen_lines.append(np.array([[a, 0.0], [a, hh - a], [hw - a, hh - a], [hw - a, 0.0]]))
+    # the middle, out of the logo's way; the strip's top edge across it
+    sides = np.vstack([hood.cut[:1], hood.cut[:0:-1]])  # up the left, the top, down the right
+    hood.pen_lines.append(_inset_open(sides, a))
+    hood.pen_lines.append(np.array([hood.cut[-1], hood.cut[2]]))  # the strip's top edge
     hood.pen_text = [
         centred(hood.pen_text[0][0], np.array([hw / 2, hh / 2]), label),
         centred("TOP: SEW TO COVER", np.array([hw / 2, hh - a - label]), label * 0.6),
-        centred("OPEN EDGE, INSERT", np.array([hw / 2, label * 0.6]), label * 0.6),
+        centred("OPEN EDGE, INSERT", np.array([hw / 2, strip + label * 0.6]), label * 0.6),
     ]
     tail = np.array([hw / 2, hh / 2 + label])
     tip = tail + [0.0, MARK_LENGTH * label]

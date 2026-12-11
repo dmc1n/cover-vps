@@ -7046,3 +7046,81 @@ round cover (45 degrees right, flattened again), the audit (missing label fails,
 the front); on a built box with legs (slow): cut.dxf's TEXT LABEL on the PEN layer, the 3D place
 5 cm from the front piece's right end and 5 cm above the lower edge, the audit passes; an open
 front keeps the label off its zipper edges.
+
+## ADR-185 — The vent hood is cut tapered, as on the T1 drawing (11 Dec 2026)
+
+**Context.** Rens (and Kevin) via Rick, 11 Dec 2026: "De vents lijken nog niet tapered te zijn op
+de cut patterns." Their reference is S2DIO's drawing FURNITURE COVER T1 (drawn by Wahab, 2 Dec
+2026, a redraw of our drawing-t1 r1bd115 cut pattern), page 5 "CUTTING PATTERN SIDE", 1:10.
+Measured from the PDF's vectors (3.528 mm/pt): P7 VENT (x6) is a tapered piece, its open lower
+edge 270 mm wide, a straight 270 x 30 mm strip there with LOGO in it, then the sides taper over
+220 mm to a 250 mm top edge, symmetric, 250 mm high in all. Owner, 11 Dec 2026: the T1 drawing
+is used ONLY for the air vent (the P7 hood's shape and its LOGO strip); its panels, hem, sling,
+openings and other sizes are not compared or taken over, and no conclusion about cut or sewn
+sizes is drawn from them. Our hood was a 280 x 315 mm rectangle (w + 2a by
+h + `vent_hood_depth_mm` 80 + a), logo frame 120 x 40 mm 35 mm above the open edge (ADR-146).
+
+**Decision.**
+- `finish.hood_outline` cuts the hood as the drawing: six corners, counter-clockwise from the
+  open lower edge, a strip of `features.vent_hood_bottom_width_mm` (270) by
+  `features.vent_hood_strip_mm` (30), the sides straight to a centred top edge of
+  `features.vent_hood_top_width_mm` (250). Its height is the opening's (`features.vent_height_mm`)
+  plus `features.vent_hood_over_opening_mm` (30): 250 for the standard 220 opening. They are
+  read as CUT sizes, seam allowance included (a cutting pattern's piece outline); an
+  assumption, every one marked "to confirm" (question for Rens below). The membrane is
+  unchanged.
+  `vent_hood_depth_mm` is retired (no model or preset set it).
+- A cover with lower vents (a model's lower `vent_height_mm`, down to `vent_min_height_mm` 100)
+  gets a shorter taper (100 + 30 = 130 high), the widths and the strip kept. An opening lowered
+  on one low piece (`_vent_at`, whole cm) keeps the cover's one hood, as the owner set on 1 Oct
+  2026 ("same insert, hood and membrane"); `logo_on_cover` shares the hood's length out over that
+  opening's ring as before. Chosen over a hood per opening height because the counts everywhere
+  (Desk, costing, learned checks, drawing route) read one `vent-hood` piece per cover.
+- PEN marks on the trapezoid: the stitch line a seam allowance inside both sides (the strip's
+  straight part and the slant, mitred where they meet) and the top, open at the bottom
+  (`_inset_open`); a line across the strip's top edge; TOP: SEW TO COVER, the UP arrow and the
+  piece name as before; OPEN EDGE, INSERT just above the strip.
+- The logo frame lies centred in the strip (the drawing writes LOGO there): 120 x 20 mm
+  (`vent_logo_height_mm` 40 -> 20, to confirm), never taller than the strip;
+  `vent_logo_above_edge_mm` is retired (the frame is centred in the strip). `logo_on_cover`
+  (finished.json `logos_mm`, vents.json format 3) uses the same frame and hood height, so the 3D
+  view places it in the ring's lower part (on drawing-t1 its 3D corners 223-245 mm under the
+  hood's stitch line, 40-62 mm above the ground).
+  vents.json's `hood.seam_mm` is now as wide as the hood's top edge (250).
+- ADR-055: an AI lesson (config/ai_lessons.json), the audit check **vent hood** (finished.json's
+  hood outline equals `hood_outline` for the cover's parameters within 1 mm; a rectangle from
+  before this ADR fails "export again"), tests, this line. Swept: every cover fails the check
+  until exported again (the rollout below).
+
+**Measured in staging** (out/tapered, before = main 6a55ac9, identical to live; after = this
+branch; `cover export --force` on copies guarded by `guard_staging_output`): drawing-t1,
+drawing-s46, blocchi-2seater-moon-right, bbq-bge-large-nest, arr-portofino-2-c,
+suns-2-seater-aspen. In each cut.dxf only the vent-hood pieces changed size (280 x 315 ->
+270 x 250); every panel and the membrane are unchanged in finished.json except the panels'
+`logos_mm` (the cutting-file view showed two or three "pen" rows per cover where loose
+seam-label texts were re-assigned after the nest moved: not a change in the pieces). Hood
+fabric per vent 0.088 -> 0.065 m²; roll length the same or 3.5-30 cm shorter (T1 17.90 ->
+17.60 m). Audit after: vent hood and vent logo pass on all six. Picture for Rick:
+out/tapered/t1-hood-before-after.png (drawing crop, before, after).
+
+**Rollout (proposed, not done).** Changing cut.dxf moves every already approved cover back to
+"waiting" at the Desk on its next export (ADR-120 fingerprints), and every approved cover's
+regression reference (ADR-161) shows the hood change until a person accepts it. Proposal: (1)
+Rens confirms cut vs sewn sizes and the 120 x 20 logo; (2) release; (3) `cover batch --steps
+export` over all covers in staging first, `scripts/regression_check.py --all` expecting only
+the vent-hood rows to move, then live in one batch; (4) one Desk round for re-approval, the
+cut-file view's "older revision beside it" showing a size change on P(n) VENT-HOOD only; accept
+the regression references with `--accept ... --why "ADR-185 tapered hood"`; covers already cut
+or in production keep their approved DXF until re-approved.
+
+**Open (to confirm with Rens).** Are 270 / 250 / 250 / 30 cut sizes (our reading) or sewn sizes?
+Read as cut, the sewn top edge (250 - 2 x 15) is 220 mm, narrower than the 250 mm opening and
+the 280 mm PEN ring it is sewn to: either the hood is eased onto the ring, or the sizes are
+sewn and the cut hood is 300 / 280 / 265. Is the 30 mm strip folded (an insert channel) or flat
+with the logo printed on it? The logo's size in the strip (assumed 120 x 20).
+
+**Tests.** engine/tests/test_finish.py (the drawing's outline and area, the stitch line a seam
+allowance inside, the strip line, the logo in the strip; the widths, strip and height from the
+parameters; a low cover's shorter taper and a held logo; an opening lowered on a low piece
+keeping the hood; the audit's vent hood check failing a rectangle); test_cutview.py (a logo
+change is pen-only).

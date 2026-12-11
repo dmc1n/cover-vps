@@ -37,8 +37,9 @@ cover once the hood is sewn on: `logos_mm` of the vent's piece in `finished.json
 `cover export` together with cut.dxf from the same frame (`finish.logo_frame`,
 `finish.logo_on_cover`), carried to 3D like the opening. So the 3D view shows what the cutting
 file says, never a second computation. `hood` is the hood's top stitch line (the PEN ring's top,
-a seam allowance above the opening), the direction down the cover there and how far the hood
-reaches below that line (to the ring's bottom: its sides are sewn down the ring);
+a seam allowance above the opening, as wide as the tapered hood's top edge, ADR-185), the
+direction down the cover there and how far the hood reaches below that line (to the ring's
+bottom: its sides are sewn down the ring);
 `below_seam_mm` the logo's top and bottom edge under it, so the viewer can stand them out with
 its hood. `logo` at the top is "placed" when every vent has
 its logo, "none" when the cover's vents carry none (`features.vent_logo`), "missing" when
@@ -60,7 +61,7 @@ from coverengine.finish.finish import (
     FINISHED_JSON,
     HemRun,
     _ends,
-    hood_size,
+    hood_dims,
     logo_frame,
     place_vents,
     vent_bases,
@@ -119,7 +120,7 @@ def vents_3d(model_dir: Path, doc: dict[str, Any], params: EffectiveParams) -> d
     logos, logo_size = _finished_logos(model_dir, doc, params)
     frame = logo_frame(params)
     a = float(params["stitching.allowance_mm"])  # type: ignore[arg-type]
-    hood_w, _ = hood_size(params)
+    _, hood_w, _, _ = hood_dims(params)  # its top edge, sewn on (tapered, ADR-185)
     skip = frozenset() if params["features.vent_inner_walls"] else walls.inner
     bases, _ = vent_bases(doc["panels"], params, skip)
     panel_of = {p["name"]: p for p in doc["panels"]}
