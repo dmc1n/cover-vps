@@ -187,6 +187,8 @@ interface DeskInfo {
     text?: string;
   } | null;
   last: { action: string; by: string; time: number; text?: string } | null;
+  /** Rens's and Wout's approvals while it waits (ADR-183); null with one approval */
+  approvals?: { name: string; label: string; ok: boolean }[] | null;
 }
 interface Listed {
   id: string;
@@ -266,8 +268,9 @@ function DeskStatus({
       )}
       {tone === "waiting" && (
         <span className="muted">
-          Rens or Wout approve it at the Desk; the DXF for the cutting table
-          waits until then.
+          {desk.approvals?.length
+            ? `${desk.approvals.map((a) => (a.ok ? `${a.label} ✓` : `${a.label} waiting`)).join(", ")}: both approve it at the Desk; the DXF for the cutting table waits until then.`
+            : "An approver approves it at the Desk; the DXF for the cutting table waits until then."}
         </span>
       )}
       {tone === "rejected" && (

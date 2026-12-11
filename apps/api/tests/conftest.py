@@ -110,3 +110,35 @@ def _login_code_off_unless_set(monkeypatch: pytest.MonkeyPatch) -> None:
             self.set_setting(TWO_FACTOR_KEY, False)
 
     monkeypatch.setattr(auth_module.Auth, "__init__", init)
+
+
+@pytest.fixture(autouse=True)
+def _one_approval_unless_asked(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tests written for one Desk approval keep it: `desk.required_approvers` empty, in a
+    copy of config/defaults.yaml through COVER_DEFAULTS (ADR-183). A test of the two approvals
+    asks for the `two_approvals` fixture, which uses the real file (Rens and Wout)."""
+    from coverengine.params.registry import repo_root
+
+    copy = tmp_path_factory.getbasetemp() / "defaults-one-approval.yaml"
+    if not copy.is_file():
+        text = (repo_root() / "config" / "defaults.yaml").read_text(encoding="utf-8")
+        old = 'required_approvers: "rens,wout"'
+        assert old in text, "desk.required_approvers changed: update this fixture"
+        tmp = copy.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(text.replace(old, 'required_approvers: ""'), encoding="utf-8")
+        os.replace(tmp, copy)
+    monkeypatch.setenv("COVER_DEFAULTS", str(copy))
+
+
+@pytest.fixture()
+def two_approvals(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The company default: Rens and Wout both approve (ADR-183)."""
+    monkeypatch.delenv("COVER_DEFAULTS", raising=False)
+    from coverapi.desk import required_approvers
+    from coverengine.params import Registry
+
+    need = required_approvers(Registry.load(None).resolve())
+    assert need == ["rens", "wout"]
+    return need

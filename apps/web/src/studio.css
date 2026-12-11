@@ -999,6 +999,12 @@ svg.plan {
   color: var(--bad);
   border-color: color-mix(in srgb, var(--bad) 35%, transparent);
 }
+/* the two approvals (ADR-183): whose approval the Approve button still misses */
+.d-btn-sub {
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 0.85;
+}
 .d-btn.d-ghost {
   background: transparent;
 }

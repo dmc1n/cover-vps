@@ -150,7 +150,8 @@ the Desk as usual, and the double zippers are bought, not cut. It is not listed 
 
 ## Send it to the Desk for approval (ADR-115)
 
-An arrangement is approved at the Desk by Rens or Wout before the workshop cuts it.
+An arrangement is approved at the Desk by Rens and Wout, both (ADR-183), before the workshop
+cuts it. While one of them approved, the box says who approved and who is still missing.
 
 1. Build the cover and look at it (**Open the model ↗**).
 2. The box under the build button says where the arrangement stands. When the cover is right,

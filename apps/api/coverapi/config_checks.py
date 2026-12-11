@@ -112,9 +112,10 @@ def mollie(auth: Any) -> list[dict[str, str]]:
 
 
 def approvers(auth: Any) -> list[dict[str, str]]:
-    """F4: `desk.approvers` and `questions.owners` grant rights by user name. A name no active
-    editor or admin has is either dormant (a later account by that name gets the right
-    silently) or has no effect; say which, never change the list (it is the owner's)."""
+    """F4: `desk.approvers`, `desk.required_approvers` and `questions.owners` grant rights by
+    user name. A name no active editor or admin has is either dormant (a later account by that
+    name gets the right silently) or has no effect; say which, never change the list (it is the
+    owner's)."""
     from coverengine.params import Registry
 
     p = Registry.load(None).resolve()
@@ -122,6 +123,7 @@ def approvers(auth: Any) -> list[dict[str, str]]:
     out = []
     # the roles each list can reach (desk.approver; questions.is_owner refuses the workshop only)
     reach = {"desk.approvers": ("admin", "editor"),
+             "desk.required_approvers": ("admin", "editor"),  # the two approvals (ADR-183)
              "questions.owners": ("admin", "editor", "viewer")}  # fmt: skip
     for key, roles in reach.items():
         for name in sorted({n.strip().lower() for n in str(p[key]).split(",") if n.strip()}):
