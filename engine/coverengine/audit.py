@@ -601,6 +601,93 @@ def logo_on_long_bottom_side(hood: dict[str, Any]) -> tuple[bool, str]:
                   f"{(frame[:, 1].min() - y0) / CM:g} cm above it")  # fmt: skip
 
 
+def label_checks(model_dir: Path, params: EffectiveParams) -> list[dict[str, Any]]:
+    """The sewn-in label (Rens via Rick, 11 Dec 2026: "labels die ingestikt moeten worden moeten
+    aangegeven worden op de cut pieces ... vooraf gezien in de rechterhoek, 5cm van de grond";
+    ADR-184): with `features.sew_label` the cut pieces carry its mark. Read off finished.json's
+    `sew_label`, the rectangle cut.dxf draws; an export without it (before ADR-184, or no room
+    on the front piece) fails until exported again."""
+    if not params["features.sew_label"]:
+        return []
+    try:
+        fin = json.loads((model_dir / "finished.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    across = None
+    if (model_dir / "panels.npz").is_file():
+        v = np.load(model_dir / "panels.npz")["vertices"]
+        across = (float(v[:, 0].min()), float(v[:, 0].max()))
+    ok, why = label_in_place(fin, params, across)
+    return [_check("sew-in label", ok, why)]
+
+
+def label_in_place(
+    fin: dict[str, Any], params: EffectiveParams, across: tuple[float, float] | None = None
+) -> tuple[bool, str]:
+    """Whether finished.json's sewn-in label is where ADR-184 puts it: its rectangle the
+    label's size, inside its piece clear of the seams and the vent openings; and on the 3D cover
+    (`label_3d`, when there): facing the front, in the right half of the cover as seen from the
+    front (`across`: the cover's left and right end), its bottom `sew_label_above_hem_mm` above
+    the cover's lower edge (within twice the cover's tolerance)."""
+    import math
+
+    import shapely
+
+    from coverengine.finish.finish import MM_PER_CM as CM
+
+    lab = fin.get("sew_label")
+    if not isinstance(lab, dict) or not lab.get("label_mm"):
+        why = [w for w in fin.get("warnings", []) if "sew-in label" in str(w)]
+        return False, ("no sew-in label on the cut pieces: " + "; ".join(why) if why else
+                       "no sew-in label on the cut pieces (exported before ADR-184): export "
+                       "again")  # fmt: skip
+    piece = next((p for p in fin.get("pieces", []) if p.get("name") == lab.get("piece")), None)
+    if piece is None:
+        return False, f"the sew-in label's piece {lab.get('piece')} is not among the pieces"
+    try:
+        rect = np.asarray(lab["label_mm"], dtype=np.float64)[:4]
+        net = np.asarray(piece["net_mm"], dtype=np.float64)
+    except (KeyError, TypeError, ValueError):
+        return False, "the sew-in label or its piece is not readable"
+    w = float(params["features.sew_label_width_mm"])  # type: ignore[arg-type]
+    h = float(params["features.sew_label_height_mm"])  # type: ignore[arg-type]
+    above = float(params["features.sew_label_above_hem_mm"])  # type: ignore[arg-type]
+    a = float(params["stitching.allowance_mm"])  # type: ignore[arg-type]
+    tol = float(params["tolerance.cover_mm"])  # type: ignore[arg-type]
+    problems = []
+    sides = sorted(
+        [float(np.linalg.norm(rect[1] - rect[0])), float(np.linalg.norm(rect[3] - rect[0]))]
+    )
+    if not np.allclose(sides, sorted([w, h]), atol=1.0):  # param-ok: mm, drawn to size
+        problems.append(f"{sides[1] / CM:g} x {sides[0] / CM:g} cm, not the label's size")
+    shape, body = shapely.Polygon(rect), shapely.Polygon(net)
+    if not body.buffer(-a + 1.0).contains(shape):  # param-ok: mm, rounding in finished.json
+        problems.append("not inside its piece clear of the seams")
+    holes = [
+        shapely.Polygon(np.asarray(o, dtype=np.float64)) for o in piece.get("openings_mm") or []
+    ]
+    if any(shape.intersects(o.buffer(a)) for o in holes):
+        problems.append("on an air vent")
+    where = ""
+    if lab.get("centre_3d_mm") and lab.get("normal"):
+        n = np.asarray(lab["normal"], dtype=np.float64)
+        c = np.asarray(lab["centre_3d_mm"], dtype=np.float64)
+        if float(-n[1]) < math.cos(math.radians(46.0)):  # param-ok: 45 degrees and rounding
+            problems.append("not on the front (it faces " + f"{n[0]:+.2f}, {n[1]:+.2f})")
+        if across is not None and c[0] < (across[0] + across[1]) / 2:
+            problems.append("in the left half seen from the front")
+        up = float(lab["bottom_z_mm"]) - float(lab["lower_edge_z_mm"])
+        if abs(up - above) > 2 * tol:
+            problems.append(f"{up / CM:.1f} cm above the cover's lower edge, not {above / CM:g}")
+        if across is not None:
+            where = f", {(across[1] - c[0]) / CM:.0f} cm from the right end of the cover"
+    if problems:
+        return False, f"the sew-in label on {lab.get('piece')}: " + "; ".join(problems)
+    inset = float(lab["from_corner_mm"]) / CM
+    return True, (f"on {lab.get('id')} {lab.get('piece')}, {inset:g} cm in from the front's "
+                  f"right end, {above / CM:g} cm above the hem{where}")  # fmt: skip
+
+
 ANGLED_DEG = (100.0, 175.0)  # param-ok: two back arms meeting between these angles: an angled sofa
 MANY_PIECES = 60  # param-ok: a drawing cover in more pieces than this is a broken shape (7,846)
 
@@ -851,6 +938,7 @@ def measure(model_dir: Path, params: EffectiveParams, write: bool = True) -> dic
     checks += plan_checks(model_dir, params)
     checks += vent_checks(model_dir, params, write)
     checks += logo_checks(model_dir, params)
+    checks += label_checks(model_dir, params)
     checks += open_side_checks(model_dir, params)
     checks += open_seam_checks(model_dir, params)
     checks += kink_checks(model_dir, params)

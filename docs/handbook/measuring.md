@@ -46,6 +46,16 @@ Staat er **Logo position not computed yet: run again**, dan is de hoes gemaakt v
 logo werd vastgelegd: bouw hem opnieuw (export). Een hoes met vents gaat daarna terug naar de
 Desk, omdat de kap in het snijbestand verandert.
 
+## Het ingenaaide label
+
+Op het stuk aan de voorkant van de hoes staat met de pen een rechthoek met LABEL erin
+(5 × 2,5 cm, nog te bevestigen): daar naai je het label in. Rechts zoals je vóór het meubel
+staat, de rechterkant van het label 5 cm van de naad (of van waar een ronde hoek wegdraait;
+een ronde hoes: 45 graden rechts van recht vooruit), de onderkant 5 cm boven de zoom
+(Rens, 11 dec 2026, ADR-184). Op de snijlijst staat op welk stuk; op de checklist staan beide
+maten onder "The cover", om na te meten. Zit er een vent of rits in de weg, dan schuift het
+label langs het stuk op en zegt de export dat.
+
 ## De checklist (PDF)
 
 **Check list (PDF)** in de 3D-balk, onder **More** op de Desk-kaart, bij **Pieces → Cut

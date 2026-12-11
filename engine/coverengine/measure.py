@@ -314,6 +314,14 @@ def check_points(model_dir: Path, params: Any = None) -> dict[str, Any]:
             if s:
                 to = {"seam": f"seam to {s['name']}", "corner": "corner", "edge": "edge"}[s["to"]]
                 add("Air vents", f"vent.{n}.{side}", f"{tag} {side} side to the {to}", s["mm"])
+    try:  # the sewn-in label (ADR-184): where finished.json, the cutting file's, puts it
+        lab = json.loads((model_dir / "finished.json").read_text(encoding="utf-8"))["sew_label"]
+        tag = f"Sewn-in label (on {lab['piece']}, front right)"
+        add("Label", "label.above_hem", f"{tag}: bottom above the hem", float(lab["above_hem_mm"]))
+        add("Label", "label.from_corner", f"{tag}: right side to the seam or corner",
+            float(lab["from_corner_mm"]))  # fmt: skip
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
     for p in doc["panels"]:
         hem = sum(float(e["length_3d_mm"]) for e in p["edges"] if e["kind"] == "hem")
         if hem > 0:

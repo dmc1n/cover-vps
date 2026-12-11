@@ -60,6 +60,12 @@ one-line edit there.
   The logo's frame lies centred along the hood's open lower edge (the vent's long bottom side),
   upright; the hood is marked TOP / OPEN EDGE with an UP arrow (owner, 16 Oct 2026, T1, ADR-146;
   `features.vent_logo_*`). The 3D view shows it from finished.json (Show ▾ → Logo).
+- Sewn-in label (Rens via Rick, 11 Dec 2026, ADR-184; `features.sew_label*`): a PEN rectangle the
+  label's size with LABEL in it on the piece at the cover's front, at its right end as seen from the
+  front, its bottom 5 cm above the hem line, its outer side 5 cm in from the seam or corner (a round
+  cover: 45 degrees right of straight ahead); clear of vents, zippers, seams and pen marks, else
+  moved along the piece. Assumed 50 x 25 mm and the 5 cm inset (to confirm). finished.json's
+  `sew_label` (with its 3D place); audit check "sew-in label".
 - Machine make and model, and its DXF conventions (layer names, whether it draws TEXT entities
   or needs stroked lines, arc support). Learned in M0 by cutting a test sheet.
 - Sample models: 3 to 5 representative STEP or STL files in `testdata/models/` (git-ignored,
@@ -238,6 +244,8 @@ uv run python scripts/desk_marks.py MODEL_DIR PICTURE OUT   the Desk picture's r
 uv run python scripts/fewer_compare.py OUT.png --pdf F --old DIR --new DIR   drawing, old and new cover side by side
 uv run python scripts/vents_compare.py OUT.png --old DIR --new DIR [--pics ...]   a cover's vents before/after, with the Desk's marked pictures (ADR-101)
 uv run python scripts/innerwalls_sweep.py LIST.json --out out/innerwalls [--staged DIR]   covers with inner walls rebuilt in staging, vents on the front walls, checked twice (ADR-110)
+uv run python scripts/label_sweep.py OUT --from STAGED_DIR [--shapes box_with_legs,chair]   the sewn-in label on covers
+                                             rebuilt in staging: where it lands (results.json), a front view + flat piece per cover (ADR-184)
 uv run python scripts/answers_stage.py SPECS.json --out out/answers [--only a,b]   covers rebuilt in staging from the Desk's answers
                                              (cover.json changes, per-model files), audit + re-measure + compare picture (ADR-117)
 uv run python scripts/given_build.py OUT [--shapes testdata/drawing_shapes] [--only a,b]   drawing covers from a shape a person read

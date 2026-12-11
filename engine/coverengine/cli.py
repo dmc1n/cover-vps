@@ -227,6 +227,10 @@ def _cmd_export(args: argparse.Namespace) -> int:
         from coverengine.connect import add_runs_3d
 
         add_runs_3d(args.model, finished["openings"], params)
+    if finished.get("sew_label"):  # the sewn-in label on the 3D cover, for a 3D view (ADR-184)
+        from coverengine.finish.label import label_3d
+
+        finished["sew_label"].update(label_3d(args.model, finished, params))
     out = args.out or args.model
     out.mkdir(parents=True, exist_ok=True)
     finished["sheet"] = write_export(out, pieces, finished, params)

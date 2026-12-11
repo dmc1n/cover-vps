@@ -425,3 +425,18 @@ docs/reviews/2026-12-10/, combined in SUMMARY.md). Also in the studio's Question
   only. C: report only.
   → **Answered 10 Dec 2026 (Rick, in chat): A.** In progress on ai/ branches.
 - **#135 hypothesis as a dev dependency** to keep the property tests. **A (recommended): yes.** B: no.
+
+**Sewn-in label on the cut pieces** (ADR-184, 11 Dec 2026, Rens via Rick; on branch
+ai/sew-in-label, not released). For Rens, to confirm (not yet in the studio's Questions tab:
+the main session adds it):
+- **Size** of the LABEL rectangle: assumed 5 × 2.5 cm (W × H).
+- **Inset**: the label's right side 5 cm in from the front's right seam or corner.
+- **Rounded corners / round covers**: the front ends where the bottom edge turns 45 degrees
+  away from straight ahead (C27's rounded arm: 28 cm in from the side; a kamado's front-right
+  facet). Or rather where the straight front ends and the rounding starts?
+- **A wing angled back 45 degrees** (S25) counts as front: the label goes on the wing's end, the
+  cover's right corner seen from the front. A side angled back more (S21) does not: the label
+  then sits at the front piece's end, 43 cm in from the cover's side.
+- **Rollout**: every cover's cut.dxf changes (pen only); approved covers go back to the Desk
+  after a re-export. Release with it on and re-export in batches, or keep `features.sew_label`
+  off until then?

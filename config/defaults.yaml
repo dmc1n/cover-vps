@@ -252,6 +252,18 @@ features:                        # per-cover defaults, overridden per model
                                  # rest by the rule (owner, 12 Oct 2026, QUESTIONS 81: the BBQ
                                  # covers' narrow strip beside the side tables; on in presets/bbq)
   vent_hood_depth_mm: 80        # to confirm; the hood piece is this much deeper than the vent
+  sew_label: true                # Rens via Rick, 11 Dec 2026 ("labels die ingestikt moeten worden
+                                 # moeten aangegeven worden op de cut pieces ... vooraf gezien in de
+                                 # rechterhoek, 5cm van de grond"; ADR-184): a rectangle the label's
+                                 # size with LABEL in it, in pen, on the piece at the cover's front,
+                                 # at its right end as seen from the front
+  sew_label_width_mm: 50         # to confirm: the sewn-in label's size, along the hem (W)
+  sew_label_height_mm: 25        # to confirm: ... and up (H)
+  sew_label_above_hem_mm: 50     # its bottom this far above the cover's lower end (the hem line,
+                                 # the finished folded edge, as vent_above_hem_mm): "5cm van de grond"
+  sew_label_from_corner_mm: 50   # to confirm: its outer side this far in from the front's right
+                                 # end (the vertical seam, or where the bottom edge turns away from
+                                 # the front: a rounded corner, a round cover 45 degrees right)
   handles: 0
   connect_sides: ""              # zip sets (owner, 3 Dec 2026, ADR-169): the side walls that open, piece names
                                  # comma separated ("skirt-left,skirt-front-2" on S46). Each becomes a removable
