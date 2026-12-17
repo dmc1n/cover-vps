@@ -277,3 +277,32 @@ def test_round_top_exactly_one_roll_wide_is_counted_along_the_roll() -> None:
     b = quote.proposal("round_set", {"table_diameter_cm": 219, "table_height_cm": 40,
                                      "chairs": True}, PARAMS)  # fmt: skip
     assert b["roll_m"] >= a["roll_m"], (a["roll_m"], b["roll_m"])
+
+
+def test_a_strip_seam_just_short_of_a_star_tip_leaves_no_sliver() -> None:
+    """Hypothesis, 17 Dec 2026: a star whose tip ended 0.3 mm past a strip seam on a 60 cm
+    roll; the tip's sliver was dropped from the top, so the band's top edges there had no mate.
+    The seams now keep clear of the outline's corners (drawn._clear_cuts)."""
+    outline = [
+        [40.0, 0.0],
+        [178.75945868141994, 61.368199679685176],
+        [31.565620375855744, 24.568508507586714],
+        [21.877926324897075, 33.48665913050114],
+        [9.81941948563197, 38.776010637573215],
+        [-10.322418184041533, 124.57306162583373],
+        [-16.06781698611878, 36.630933066202296],
+        [-27.091262865029634, 29.42895642692527],
+        [-149.51053770510313, 80.91105681630252],
+        [-39.45445213610889, 6.583783611229361],
+        [-39.4544521361089, -6.583783611229351],
+        [-124.00579892011498, -67.10858241822731],
+        [-27.091262865029645, -29.428956426925264],
+        [-16.06781698611876, -36.6309330662023],
+        [-11.974005093488248, -144.50475148596712],
+        [9.819419485631952, -38.77601063757322],
+        [63.99293450032391, -97.94847795671586],
+        [31.565620375855758, -24.568508507586696],
+        [37.83268966802539, -12.98797876818735],
+    ]
+    inner = test_outline_cover_is_closed_and_level.hypothesis.inner_test  # type: ignore[attr-defined]
+    inner(outline, 20.0, 600.0)

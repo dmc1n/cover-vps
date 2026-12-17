@@ -395,6 +395,34 @@ def _ring(outline_cm: Sequence[Sequence[float]]) -> np.ndarray:
     return np.roll(ring, -int(np.argmin(ring[:, 0])), axis=0)
 
 
+CUT_CLEAR_MM = 10.0  # param-ok: a strip seam keeps this far from the outline's corners
+
+
+def _clear_cuts(cuts: np.ndarray, t: np.ndarray, roll_mm: float) -> np.ndarray:
+    """The strip seams moved off the outline's corners: a seam through a corner, or just short
+    of a sharp tip, leaves a sliver of a piece (Hypothesis, 17 Dec 2026: a star's tip 0.3 mm past
+    a seam, dropped from the top, so the band's edges there had no mate). Each seam moves by
+    whole `CUT_CLEAR_MM` steps, the nearest first, until no corner lies within that of it,
+    while every strip stays within the roll; a seam that cannot stays where it was."""
+    lo, hi = float(t.min()), float(t.max())
+    out = np.array(cuts, dtype=np.float64)
+    for k in range(len(out)):
+        prev = lo if k == 0 else out[k - 1]
+        nxt = hi if k == len(out) - 1 else out[k + 1]
+        for step in range(int(roll_mm // CUT_CLEAR_MM)):
+            done = False
+            for sign in (0,) if step == 0 else (1, -1):
+                c = out[k] + sign * step * CUT_CLEAR_MM
+                if c - prev > roll_mm or nxt - c > roll_mm or not prev < c < nxt:
+                    continue
+                if np.all(np.abs(t - c) >= CUT_CLEAR_MM):
+                    out[k], done = c, True
+                    break
+            if done:
+                break
+    return out
+
+
 def outline_cover(p: dict[str, Any], roll_mm: float) -> list[Piece]:
     """A closed plan shape straight up to one height. The top is split into strips across the
     roll only when it is wider than the roll in every direction; the strip seams' end points
@@ -415,10 +443,11 @@ def outline_cover(p: dict[str, Any], roll_mm: float) -> list[Piece]:
     width = float(np.linalg.norm(across))
     strips = max(1, math.ceil(width / roll_mm))
     pts = [tuple(q) for q in ring]
+    cuts = np.array([])
     if strips > 1:
         u = across / width
         t = ring @ u
-        cuts = np.linspace(t.min(), t.max(), strips + 1)[1:-1]
+        cuts = _clear_cuts(np.linspace(t.min(), t.max(), strips + 1)[1:-1], t, roll_mm)
         out = []
         n = len(ring)
         for i in range(n):
@@ -437,7 +466,7 @@ def outline_cover(p: dict[str, Any], roll_mm: float) -> list[Piece]:
     else:
         u = across / width
         t = ring @ u
-        edges = np.linspace(t.min(), t.max(), strips + 1)
+        edges = np.concatenate([[t.min()], cuts, [t.max()]])
         for i in range(strips):
             lo, hi = edges[i] - 1e-6, edges[i + 1] + 1e-6  # param-ok: rounding margin
             part = poly.intersection(shapely.Polygon(_slab(u, lo, hi)))
