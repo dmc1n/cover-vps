@@ -198,13 +198,20 @@ def write_cutting_list(
     if lab:  # where the sewn-in label goes (ADR-184), also marked LABEL on the piece in pen
         y += 6.0  # param-ok: layout
         lw, lh = (float(x) / MM_PER_CM for x in lab["size_mm"])
-        text(
-            LEFT_MM,
-            y,
+        inset = float(lab["from_corner_mm"]) / MM_PER_CM
+        where = f"{inset:g} cm in from the seam" if inset else "sewn in the seam"
+        line = (
             f"Sewn-in label ({lw:g} × {lh:g} cm): on {lab['id']} {lab['piece']}, at the right end "
-            f"seen from the front, {float(lab['from_corner_mm']) / MM_PER_CM:g} cm in from the "
-            f"seam, {float(lab['above_hem_mm']) / MM_PER_CM:g} cm above the hem (marked LABEL).",
+            f"seen from the {lab.get('side', 'front')}, {where}, "
+            f"{float(lab['above_hem_mm']) / MM_PER_CM:g} cm above the hem (marked LABEL)"
         )
+        text(LEFT_MM, y, line + ".")
+        if lab.get("manual_mm"):  # the instruction manual above it (ADR-190)
+            y += 5.0  # param-ok: layout
+            mw, mh = (float(x) / MM_PER_CM for x in lab["manual_size_mm"])
+            gap = float(lab["manual_gap_mm"]) / MM_PER_CM
+            text(LEFT_MM, y, f"Instruction manual ({mw:g} × {mh:g} cm): {gap:g} cm above the "
+                             "label, the same side to the seam (marked MANUAL).")  # fmt: skip
     for i, w in enumerate(finished.get("warnings", [])[:12]):  # param-ok: layout
         text(LEFT_MM, y + 10 + 5 * i, f"warning: {w}"[:120], FONT - 1)  # param-ok: layout
     with PdfPages(path, metadata={"CreationDate": None, "Creator": "cover-pattern-engine"}) as pdf:

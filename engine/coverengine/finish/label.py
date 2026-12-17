@@ -1,5 +1,16 @@
-"""The sewn-in label's place, marked on the cut pieces (Rens via Rick, 11 Dec 2026; ADR-184).
+"""The sewn-in label's place, marked on the cut pieces (Rens via Rick, 11 Dec 2026; ADR-184;
+at the back with the instruction manual above it, Rick, 17 Dec 2026, ADR-190).
 
+ADR-190: "Voor het was/info label is het de bedoeling dat die altijd 100mm van de grond komt in
+een rechte hoek aan de achterzijde. En dan 100mm daarboven een positie voor de instruction
+manual. Beide worden dan gewoon met de seam meegestikt." `features.sew_label_side` picks the
+side (back; ADR-184's front below reads the same with "front" for that side and "right" as
+seen from it); with `features.sew_label_from_corner_mm` 0 the label's outer side lies on the
+vertical seam's stitch line, sewn in with it, and with `features.sew_manual` a second
+rectangle, MANUAL, the manual's size, `features.sew_manual_gap_mm` above the label's top with
+the same outer side.
+
+ADR-184:
 "labels die ingestikt moeten worden moeten aangegeven worden op de cut pieces, wij zouden die
 altijd vanaf vooraf gezien in de rechterhoek plaatsen 5cm van de grond". With
 `features.sew_label` every cover gets, on the PEN layer, a rectangle the label's size
@@ -45,6 +56,12 @@ Array = NDArray[np.float64]
 
 FRONT = np.array([0.0, -1.0])  # the engine's front (seams.build._side: front is -y)
 RIGHT = np.array([1.0, 0.0])  # right, as seen from the front
+SIDES = {  # the way the side faces, and right as seen from outside it
+    "front": (FRONT, RIGHT),
+    "back": (-FRONT, -RIGHT),
+}
+MANUAL = "MANUAL"
+MATE_TEXT = "TO "  # the PEN text naming the piece across a seam ("TO P5 SKIRT-LEFT")
 FRONT_COS = math.cos(math.radians(45.0))  # param-ok: quadrant bounds, as seams.build._side
 STATION_MM = 10.0  # param-ok: stations along a bottom edge where its facing is read
 CHORD_MM = 50.0  # param-ok: the facing over this much edge either side (a mesh hem wiggles)
@@ -78,13 +95,23 @@ def _along(pts: Array, s: Any) -> Array:
     return np.stack([np.interp(s, acc, pts[:, 0]), np.interp(s, acc, pts[:, 1])], axis=-1)
 
 
+def side(params: EffectiveParams) -> str:
+    """The side the label goes on (`features.sew_label_side`): front or back."""
+    name = str(params["features.sew_label_side"])
+    if name not in SIDES:
+        raise ValueError(f"features.sew_label_side: {name!r}, not one of {sorted(SIDES)}")
+    return name
+
+
 def front_spot(
-    hems: dict[str, tuple[Array, str, str]], footprint: Any
+    hems: dict[str, tuple[Array, str, str]], footprint: Any, facing: str = "front"
 ) -> tuple[str, float, int, str] | None:
     """The front's right end on the cover: (piece, mm along its bottom edge, which way the front
     lies from there, rule), or None when no bottom edge faces the front. `hems`: the bottom
     edges in plan of the pieces at the cover's lower end; `footprint`: the cover seen from
-    above, which tells out from in."""
+    above, which tells out from in; `facing`: the side (front or back), its right end as seen
+    from outside it."""
+    face, right = SIDES[facing]
     best: tuple[tuple[float, float], str, float, int, str] | None = None
     for name in sorted(hems):
         path = np.asarray(hems[name][0], dtype=np.float64)
@@ -107,9 +134,9 @@ def front_spot(
         n[inside] *= -1  # cover beyond it: that was the inside
         # within 45 degrees, a piece at 45 degrees included (rounding): S25's right wing, angled
         # back at 45 degrees, is seen from the front, and its end is the cover's right corner
-        front = ok & (n @ FRONT >= FRONT_COS - EDGE_ON_45)
+        front = ok & (n @ face >= FRONT_COS - EDGE_ON_45)
         for k in np.flatnonzero(front):
-            key = (round(float(p[k] @ RIGHT) / SAME_X_MM), float(p[k] @ FRONT))
+            key = (round(float(p[k] @ right) / SAME_X_MM), float(p[k] @ face))
             if best is not None and key <= best[0]:
                 continue
             at = float(s[k])
@@ -120,21 +147,21 @@ def front_spot(
             else:
                 before, after = _along(path, [max(at - STATION_MM, 0.0), min(at + STATION_MM,
                                                                              length)])  # fmt: skip
-                inward = 1 if after @ RIGHT < before @ RIGHT else -1
+                inward = 1 if after @ right < before @ right else -1
                 rule = "turn"
             best = (key, name, at, inward, rule)
     return None if best is None else best[1:]
 
 
-def by_name(panels: list[dict[str, Any]]) -> str | None:
-    """Without a 3D cover: the piece named for the front (`skirt-front`, `skirt-front-2`, a
+def by_name(panels: list[dict[str, Any]], facing: str = "front") -> str | None:
+    """Without a 3D cover: the piece named for the side (`skirt-front`, `skirt-back-2`, a
     `wall-front`) that stands on the hem."""
     from coverengine.finish.finish import SIDE_NAME
 
     names = sorted(
         p["name"]
         for p in panels
-        if (m := SIDE_NAME.match(p["name"])) and m.group(1) == "front"
+        if (m := SIDE_NAME.match(p["name"])) and m.group(1) == facing
         and any(e["kind"] == "hem" for e in p["edges"])
     )  # fmt: skip
     return names[-1] if names else None
@@ -187,20 +214,28 @@ def flat_corner(spot: LabelSpot | None, panel: dict[str, Any], run: Any) -> tupl
     return (run.length - at, -spot.inward, how) if flip else (at, spot.inward, how)
 
 
-def _obstacles(piece: Any, zippers: list[Array], params: EffectiveParams) -> Any:
+def _obstacles(piece: Any, zippers: list[Array], params: EffectiveParams, seam: Any = None) -> Any:
     """What the label must stay clear of on its piece: the vents (the opening and the hood
     sewn a seam allowance round it, with as much room again), an open side's zipper edges (with
-    their allowance), every PEN line and text already there."""
+    their allowance), every PEN line and text already there. With `seam` (the piece's outline,
+    for marks sewn in the vertical seam, ADR-190) the seams' own marks are no obstacle: the
+    stitch lines and notches along the outline, and the texts naming the mate, which lie in
+    the seam's place (Rick's drawing of 17 Dec 2026 puts the manual over TO SKIRT-LEFT)."""
     from coverengine.export.strokefont import text_width
 
     a = float(params["stitching.allowance_mm"])  # type: ignore[arg-type]
     zip_a = float(params["connect.zipper_allowance_mm"])  # type: ignore[arg-type]
     parts = [shapely.Polygon(o).buffer(2 * a, join_style="mitre") for o in piece.openings]
     parts += [shapely.LineString(z).buffer(zip_a + a) for z in zippers if len(z) >= 2]  # noqa: PLR2004
-    parts += [shapely.LineString(ln).buffer(LINE_GAP_MM) for ln in piece.pen_lines if len(ln) >= 2]  # noqa: PLR2004
+    lines = [ln for ln in piece.pen_lines if len(ln) >= 2]  # noqa: PLR2004
+    if seam is not None:
+        edge = seam.exterior
+        lines = [ln for ln in lines if max(edge.distance(shapely.Point(q)) for q in ln) > a]
+    parts += [shapely.LineString(ln).buffer(LINE_GAP_MM) for ln in lines]
     for text, at, h in piece.pen_text:
         x, y = float(at[0]), float(at[1])
-        parts.append(shapely.box(x, y, x + text_width(text, h), y + h))
+        if seam is None or not text.startswith(MATE_TEXT):
+            parts.append(shapely.box(x, y, x + text_width(text, h), y + h))
     return shapely.union_all(parts) if parts else shapely.Polygon()
 
 
@@ -222,31 +257,45 @@ def place_label(
     h = float(params["features.sew_label_height_mm"])  # type: ignore[arg-type]
     above = float(params["features.sew_label_above_hem_mm"])  # type: ignore[arg-type]
     inset = float(params["features.sew_label_from_corner_mm"])  # type: ignore[arg-type]
+    facing = side(params)
     a = float(params["stitching.allowance_mm"])  # type: ignore[arg-type]
     label_h = float(params["pen.label_height_mm"])  # type: ignore[arg-type]
-    name = spot.piece if spot is not None else by_name(panels)
+    name = spot.piece if spot is not None else by_name(panels, facing)
     panel = next((p for p in panels if p["name"] == name), None)
     piece = next((pc for pc in pieces if pc.name == name), None)
     if panel is None or piece is None:
-        return ["no sew-in label: no piece at the cover's front with a hem"]
+        return [f"no sew-in label: no piece at the cover's {facing} with a hem"]
     run = _hem_run(panel, panels, params)
     if run is None:
         return [f"no sew-in label: {name} has no hem edge"]
     corner, inward, how = flat_corner(spot, panel, run)
     poly = shapely.Polygon(np.asarray(panel["outline_mm"], dtype=np.float64))
+    a_mm = float(params["stitching.allowance_mm"])  # type: ignore[arg-type]
     blocked = _obstacles(piece, zippers.get(str(name), []), params)
+    in_seam = _obstacles(piece, zippers.get(str(name), []), params, poly) if inset < a_mm else None
 
-    def rect_at(off: float) -> Array | None:
-        """The label with its outer side `off` mm in from the corner."""
-        mid = corner + inward * (off + w / 2)
-        if mid - w / 2 < 0 or mid + w / 2 > run.length:
+    def rect_at(off: float, low: float, rw: float, rh: float) -> Array | None:
+        """A rectangle `rw` x `rh`, its outer side `off` mm in from the corner, its bottom `low`
+        above the hem line."""
+        mid = corner + inward * (off + rw / 2)
+        if mid - rw / 2 < 0 or mid + rw / 2 > run.length:
             return None
         centre, t = _point_along(run.points, mid)
         up = np.array([-t[1], t[0]])  # into the piece (counter-clockwise outline)
-        r = _opening(centre + up * above, t, up, w, h)
+        r = _opening(centre + up * low, t, up, rw, rh)
         if inward < 0:  # the outer side (by the corner) first: bottom outer, bottom inner, ...
             r = r[[1, 0, 3, 2]]
         return r
+
+    def free(r: Array, off: float) -> bool:
+        """Inside the piece clear of its seams (in the seam by the corner, ADR-190: its outer
+        side may lie on that seam's stitch line) and of the vents, zipper and other marks."""
+        shape = shapely.Polygon(r)
+        if off < a and in_seam is not None:  # sewn in with the vertical seam (ADR-190)
+            return not shape.intersects(in_seam) and bool(
+                poly.buffer(SAME_X_MM, join_style="mitre").contains(shape)
+            )
+        return not shape.intersects(blocked) and _fits(poly, r, a)
 
     offsets = [inset]
     k = 1
@@ -257,24 +306,38 @@ def place_label(
         k += 1
     found: tuple[float, Array] | None = None
     for off in offsets:
-        r = rect_at(off)
-        if r is None:
-            continue
-        shape = shapely.Polygon(r)
-        if _fits(poly, r, a) and not shape.intersects(blocked):
+        r = rect_at(off, above, w, h)
+        if r is not None and free(r, off):
             found = (off, r)
             break
-    side = "front" if spot is None or spot.rule == "seam" else "front (where it turns away)"
+    where = facing if spot is None or spot.rule == "seam" else f"{facing} (where it turns away)"
     if found is None:
         return [
             f"no room for the sew-in label on {name}: {w / CM:g} x {h / CM:g} cm, "
-            f"{above / CM:g} cm above the hem by its right end, clear of vents, zipper and seams"
+            f"{above / CM:g} cm above the hem by the {facing}'s right end, clear of vents, "
+            "zipper and seams"
         ]
     off, r = found
-    closed = np.vstack([r, r[:1]])
-    piece.pen_lines.append(closed)
+    piece.pen_lines.append(np.vstack([r, r[:1]]))
     size = min(label_h * SMALL_TEXT, h / 2, TEXT_SHARE * w / text_width(TEXT, 1.0))
     piece.pen_text.append(centred(TEXT, r.mean(axis=0), size))
+    warnings = []
+    manual = None
+    if params["features.sew_manual"]:
+        mw = float(params["features.sew_manual_width_mm"])  # type: ignore[arg-type]
+        mh = float(params["features.sew_manual_height_mm"])  # type: ignore[arg-type]
+        gap = float(params["features.sew_manual_gap_mm"])  # type: ignore[arg-type]
+        m = rect_at(off, above + h + gap, mw, mh)
+        if m is None or not free(m, off):
+            warnings.append(
+                f"no room for the instruction manual on {name}: {mw / CM:g} x {mh / CM:g} cm, "
+                f"{gap / CM:g} cm above the sew-in label"
+            )
+        else:
+            manual = m
+            piece.pen_lines.append(np.vstack([m, m[:1]]))
+            msize = min(label_h * SMALL_TEXT, mh / 2, TEXT_SHARE * mw / text_width(MANUAL, 1.0))
+            piece.pen_text.append(centred(MANUAL, m.mean(axis=0), msize))
     piece.sew_label = {
         "rect": r,
         "from_corner_mm": round(off, 1),
@@ -282,11 +345,17 @@ def place_label(
         "size_mm": [w, h],
         "rule": spot.rule if spot is not None else "name",
         "found_by": how,
+        "side": facing,
+        "manual": manual,
+        "manual_gap_mm": float(params["features.sew_manual_gap_mm"]),  # type: ignore[arg-type]
+        "manual_size_mm": [
+            float(params["features.sew_manual_width_mm"]),  # type: ignore[arg-type]
+            float(params["features.sew_manual_height_mm"]),  # type: ignore[arg-type]
+        ],
     }
-    warnings = []
     if abs(off - inset) > SAME_X_MM:
         warnings.append(
-            f"sew-in label on {name} moved to {off / CM:g} cm from the {side}'s right end "
+            f"sew-in label on {name} moved to {off / CM:g} cm from the {where}'s right end "
             f"(clear of a vent, zipper or mark; {inset / CM:g} cm asked)"
         )
     return warnings

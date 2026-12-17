@@ -7248,3 +7248,41 @@ downloaden maar ook visueel weergeven".
 
 **Tests.** apps/api/tests/test_marker.py: 404 before the nest, the outlines after, SVG served,
 the DXF gated on a drawing cover, viewers refused.
+
+## ADR-190 — Round vent logo above the fold; wash label and manual in the back seam (17 Dec 2026)
+
+**Context.** Rick, 17 Dec 2026, with a drawing of the vent hood (a round SUNS logo, 2 cm over
+the line of the fold): "logo positie: 5 cm doorsnede logo, 2 cm vanaf bovenkant omslag waar
+plastic band in zit. Horizontaal gezien gecentreerd in het midden van de airvent." And with a
+drawing of the back piece (Washing/info label 100 mm up at the seam with SKIRT-LEFT, the
+Instruction manual 100 mm above it): "Voor het was/info label is het de bedoeling dat die
+altijd 100mm van de grond komt in een rechte hoek aan de achterzijde. En dan 100mm daarboven
+een positie voor de instruction manual. Beide worden dan gewoon met de seam meegestikt."
+Asked: 100 mm from the finished hem line (the ground), not the cut edge; sizes for now 5 x 10
+cm (label) and 10 x 15 cm (manual), to confirm.
+
+**Decision.**
+- The logo (`finish.logo_frame`): round, `features.vent_logo_diameter_mm` 50, centred across
+  the hood, its lowest point `features.vent_logo_above_strip_mm` 20 above the top of the hood's
+  strip (the fold the insert sits in). `logo_mm` stays the square round it (the 3D view, the
+  logo on the cover, the audit read it); the PEN layer draws the circle (`logo_circle`) with
+  LOGO in it. The audit's "vent logo" check now asks round, centred, inside, lower half. The
+  company settings (ADR-188) are now these two keys (diameter up to the hood's top width, the
+  gap up to the vent's height); `vent_logo_width_mm`/`_height_mm` are retired.
+- The label (`finish.label`): `features.sew_label_side` back (front keeps ADR-184's rule),
+  its right end as seen from that side; `sew_label_from_corner_mm` 0: its outer side on the
+  vertical seam's stitch line, sewn in with it. In the seam the seam's own marks (stitch lines
+  and notches along the outline, the TO <mate> text) are no obstacle; vents and zippers are,
+  and then it moves inward with a note. 50 x 100 mm, 100 mm above the hem line.
+- The manual (`features.sew_manual`, `_width_mm` 100, `_height_mm` 150, `_gap_mm` 100): a
+  second PEN rectangle, MANUAL, with the label's outer side, its bottom the gap above the
+  label's top; no room (a low cover): a warning. finished.json's `sew_label` gains `side`,
+  `manual_mm`, `manual_size_mm`, `manual_gap_mm`; the cutting list names both.
+
+**Consequences.** Every cover with vents or a label changes its cutting file: re-export, and
+the Desk approves again (ADR-147).
+
+**Tests.** test_finish (round logo 2 cm above the strip, centred, the audit), test_sew_label
+(the built box: label in the back seam 10 cm up, manual 10 cm above; ADR-184's front rule kept
+with its parameters), test_connect (hashes after the round logo), test_company_parameters.
+

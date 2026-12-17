@@ -316,7 +316,7 @@ def check_points(model_dir: Path, params: Any = None) -> dict[str, Any]:
                 add("Air vents", f"vent.{n}.{side}", f"{tag} {side} side to the {to}", s["mm"])
     try:  # the sewn-in label (ADR-184): where finished.json, the cutting file's, puts it
         lab = json.loads((model_dir / "finished.json").read_text(encoding="utf-8"))["sew_label"]
-        tag = f"Sewn-in label (on {lab['piece']}, front right)"
+        tag = f"Sewn-in label (on {lab['piece']}, {lab.get('side', 'front')} right)"
         add("Label", "label.above_hem", f"{tag}: bottom above the hem", float(lab["above_hem_mm"]))
         add("Label", "label.from_corner", f"{tag}: right side to the seam or corner",
             float(lab["from_corner_mm"]))  # fmt: skip

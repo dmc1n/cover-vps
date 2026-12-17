@@ -33,15 +33,20 @@ writes the pieces as they are cut:
 - **Air vents:** 25 × 22 cm, 5 cm above the hem, one per full metre of hem, spread evenly, at
   least 10 cm from a vertical seam. The opening is cut out of the skirt piece; the hood and the
   membrane are separate pieces in the list. The hood is tapered as on the T1 drawing (ADR-185):
-  a 27 x 3 cm straight strip at its open lower edge holding the logo, then its sides taper to a
+  a 27 x 3 cm straight strip at its open lower edge (the fold the plastic insert sits in), then
+  its sides taper to a
   25 cm top edge, 25 cm high in all (`features.vent_hood_*`, sewn sizes: cut 33 x 31 cm with the 3 cm allowance all round, as Wahab's BOM, ADR-186). If the
-  skirt is too low for a vent, you get a warning.
-- **Sewn-in label** (Rens, 11 Dec 2026, ADR-184; `features.sew_label_*`): a rectangle the
-  label's size, 5 × 2.5 cm, with LABEL in it, on the pen layer of the piece at the cover's
-  front, at its right end as you look at the front of the furniture: its right side 5 cm in from
-  the seam (or from where a rounded corner turns away; a round cover: 45 degrees to the right of
-  straight ahead), its bottom 5 cm above the hem line (the finished lower edge of the cover, not
-  the cut edge). It keeps clear of the vents, an open side's zipper and the other pen marks:
+  skirt is too low for a vent, you get a warning. The logo on the hood is round, 5 cm across,
+  centred, its lowest point 2 cm above the strip (ADR-190).
+- **Sewn-in label and instruction manual** (Rick, 17 Dec 2026, ADR-190; before that front
+  right, 5 cm up, ADR-184; `features.sew_label_*`, `features.sew_manual_*`): a rectangle the
+  wash/info label's size, 5 × 10 cm, with LABEL in it, on the pen layer of the piece at the
+  cover's back, at its right end as you look at the back of the furniture. Its outer side lies
+  on the stitch line of the vertical seam there, so it is sewn in with that seam (or it goes
+  where a rounded corner turns away; on a round cover, 45 degrees to the right). Its bottom is
+  10 cm above the hem line, which is the finished lower edge of the cover, not the cut edge. A
+  second rectangle, MANUAL, the manual's size (10 × 15 cm), lies 10 cm above the label's top
+  against the same seam. On a cover too low for it, the export warns. It keeps clear of the vents, an open side's zipper and the other pen marks:
   if something is in the way it moves along the piece and the export says so. No room at all:
   a warning, and the check "sew-in label" fails. Size and distances are still to confirm.
 

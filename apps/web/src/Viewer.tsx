@@ -79,17 +79,23 @@ const hoodOut = (s: number) =>
   HOOD_MM * Math.sin((Math.min(Math.max(s, 0), 1) * Math.PI) / 2);
 
 function logoTexture(): THREE.CanvasTexture {
+  // the round logo (ADR-190) on a square quad: transparent outside the circle
   const c = document.createElement("canvas");
-  c.width = 384;
-  c.height = 128;
+  c.width = 256;
+  c.height = 256;
   const g = c.getContext("2d")!;
   g.fillStyle = "rgba(255,255,255,0.9)";
-  g.fillRect(0, 0, 384, 128);
+  g.beginPath();
+  g.arc(128, 128, 124, 0, 2 * Math.PI);
+  g.fill();
+  g.strokeStyle = "#1d4fd8";
+  g.lineWidth = 6;
+  g.stroke();
   g.fillStyle = "#1d4fd8";
-  g.font = "700 84px 'Work Sans Variable', system-ui, sans-serif";
+  g.font = "700 64px 'Work Sans Variable', system-ui, sans-serif";
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.fillText("LOGO", 192, 68);
+  g.fillText("LOGO", 128, 134);
   return new THREE.CanvasTexture(c);
 }
 
@@ -117,6 +123,7 @@ function ventGroup(vents: Vent[], withLogo: boolean): THREE.Group {
     // only when one is drawn: disposeObject frees what the group holds
     map: withLogo && vents.some((v) => v.logo && v.hood) ? logoTexture() : null,
     side: THREE.DoubleSide,
+    transparent: true, // the round logo's square corners
   });
   const logoLine = new THREE.LineBasicMaterial({ color: "#1d4fd8" });
   for (const v of vents) {

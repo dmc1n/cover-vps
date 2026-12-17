@@ -39,6 +39,7 @@ SIMPLIFY_MM = 0.1  # param-ok: geometric tolerance
 MM_PER_M = 1000.0  # param-ok: unit conversion
 MM_PER_CM = 10.0  # param-ok: unit conversion
 # Pen mark sizes, in label heights.
+LOGO_STEPS = 48  # param-ok: layout, segments of the round logo drawn in pen
 MARK_LENGTH = 2.0  # param-ok: layout, cord exit mark length in label heights
 STRAIGHT_ON = 1e-9  # param-ok: two segments' unit directions this parallel meet in no corner
 
@@ -292,12 +293,12 @@ def vent_walls(model_dir: Any, params: EffectiveParams) -> Walls:
             flat_ends[name] = _flat_ends(v, f[labels == i], (hem[0], hem[-1]), params)
     spot = None
     if params["features.sew_label"] and hems:
-        from coverengine.finish.label import LabelSpot, front_spot
+        from coverengine.finish.label import LabelSpot, front_spot, side
 
         # the pieces standing on the cover's lower end (as `vent_bases` reaches for a hem)
         reach = float(v[:, 2].min()) + _p(params, "features.vent_min_height_mm")
         found = front_spot({n: h for n, h in hems.items() if lowest.get(n, reach) < reach},
-                           footprint)  # fmt: skip
+                           footprint, side(params))  # fmt: skip
         if found is not None:
             name, at, inward, rule = found
             pts, a, b = hems[name]
@@ -1102,11 +1103,12 @@ def _inset_open(line: Array, d: float) -> Array:
 def logo_frame(params: EffectiveParams) -> Array | None:
     """The logo's frame on the vent hood, in the hood piece's coordinates (x along its width,
     y up from its open lower edge to its top edge, the one sewn to the cover); closed, five
-    points, bottom left first. None when the vents carry no logo (`features.vent_logo`).
+    points, bottom left first: the square round the round logo (`logo_circle` is the logo
+    itself, the pen draws that). None when the vents carry no logo (`features.vent_logo`).
 
-    It lies centred in the hood's straight strip at the open lower edge (the T1 drawing writes
-    LOGO there, ADR-185), along the vent's long bottom side, upright (owner, 16 Oct 2026,
-    ADR-146); never taller than the strip.
+    Round, `features.vent_logo_diameter_mm` across, centred across the hood, its lowest point
+    `features.vent_logo_above_strip_mm` above the top of the hood's strip, the fold the plastic
+    insert sits in (Rick, 17 Dec 2026, ADR-190; before, a frame inside the strip, ADR-185).
 
     The one place the frame is computed: the PEN layer of cut.dxf draws it on the hood
     (`_vent_pieces`) and the 3D view shows it where the sewn hood puts it (`logo_on_cover`,
@@ -1116,11 +1118,18 @@ def logo_frame(params: EffectiveParams) -> Array | None:
     width, _ = hood_size(params)
     _, _, _, strip = hood_dims(params)
     a = _p(params, "stitching.allowance_mm")
-    lw = _p(params, "features.vent_logo_width_mm")
-    lh = min(_p(params, "features.vent_logo_height_mm"), strip)
-    cx, cy = width / 2, a + (strip - lh) / 2  # the sewn strip lies the allowance up the cut
-    return np.array([[cx - lw / 2, cy], [cx + lw / 2, cy], [cx + lw / 2, cy + lh],
-                     [cx - lw / 2, cy + lh], [cx - lw / 2, cy]])  # fmt: skip
+    d = _p(params, "features.vent_logo_diameter_mm")
+    x0 = width / 2 - d / 2
+    y0 = a + strip + _p(params, "features.vent_logo_above_strip_mm")  # the strip's top on the cut
+    return np.array([[x0, y0], [x0 + d, y0], [x0 + d, y0 + d], [x0, y0 + d], [x0, y0]])
+
+
+def logo_circle(frame: Array) -> Array:
+    """The round logo inside its square `frame` (`logo_frame`), closed, for the PEN layer."""
+    centre = frame[:4].mean(axis=0)
+    r = float(np.ptp(frame[:, 0])) / 2
+    t = np.linspace(0.0, 2 * math.pi, LOGO_STEPS + 1)
+    return np.column_stack([centre[0] + r * np.cos(t), centre[1] + r * np.sin(t)])
 
 
 def logo_on_cover(rect: Array, params: EffectiveParams) -> Array | None:
@@ -1200,7 +1209,7 @@ def _vent_pieces(count: int, params: EffectiveParams, start: int) -> list[Piece]
     if frame is not None:
         # every air vent carries the logo (owner, 1 Oct 2026): its place on the hood, in pen
         hood.logo = frame
-        hood.pen_lines.append(frame)
+        hood.pen_lines.append(logo_circle(frame))
         hood.pen_text.append(centred("LOGO", frame[:4].mean(axis=0), label * 0.8))
         hood.note = "vent hood with the logo; holds the plastic insert"
     return [
@@ -1405,7 +1414,17 @@ def finished_set(
             "size_mm": info["size_mm"],
             "above_hem_mm": info["above_hem_mm"],
             "from_corner_mm": info["from_corner_mm"],
-            "corner": "front-right",
+            "corner": f"{info['side']}-right",
+            "side": info["side"],
+            **(
+                {
+                    "manual_mm": pts(np.vstack([info["manual"], info["manual"][:1]])),
+                    "manual_size_mm": info["manual_size_mm"],
+                    "manual_gap_mm": info["manual_gap_mm"],
+                }
+                if info["manual"] is not None
+                else {}
+            ),  # fmt: skip
             "rule": info["rule"],
             "found_by": info["found_by"],
         }

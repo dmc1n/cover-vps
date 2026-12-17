@@ -896,13 +896,13 @@ interface CompanyRow {
   max: number;
 }
 const COMPANY_LABELS: Record<string, [string, string]> = {
-  "features.vent_logo_width_mm": [
-    "Logo width",
-    "Along the vent hood's open lower edge, centred in its strip.",
+  "features.vent_logo_diameter_mm": [
+    "Logo diameter",
+    "The round logo on the vent hood, centred across it.",
   ],
-  "features.vent_logo_height_mm": [
-    "Logo height",
-    "Upright in the hood's strip; never taller than the strip.",
+  "features.vent_logo_above_strip_mm": [
+    "Logo above the fold",
+    "From the top of the fold the plastic insert sits in to the logo's lowest point.",
   ],
 };
 
@@ -1354,9 +1354,9 @@ function AdminTab({ tab }: { tab: string }) {
           icon="covers"
           info={
             <>
-              The logo frame on every vent hood, for all covers. You change
-              these yourself; a cover's own value (its <i>Adjust</i> tab) still
-              wins. Covers use it on their next export.
+              The round logo on every vent hood (ADR-190), for all covers. You
+              change these yourself; a cover's own value (its <i>Adjust</i> tab)
+              still wins. Covers use it on their next export.
             </>
           }
         >

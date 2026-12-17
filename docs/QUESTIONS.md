@@ -426,6 +426,11 @@ docs/reviews/2026-12-10/, combined in SUMMARY.md). Also in the studio's Question
   → **Answered 10 Dec 2026 (Rick, in chat): A.** In progress on ai/ branches.
 - **#135 hypothesis as a dev dependency** to keep the property tests. **A (recommended): yes.** B: no.
 
+**Update 17 Dec 2026 (ADR-190, Rick):** the wash/info label now goes at the back, in the
+vertical seam at its right end seen from the back, 10 cm above the hem line, with the
+instruction manual 10 cm above it. Still to confirm: the label's size (assumed 5 × 10 cm) and
+the manual's (assumed 10 × 15 cm). The points below are about ADR-184's front place.
+
 **Sewn-in label on the cut pieces** (ADR-184, 11 Dec 2026, Rens via Rick; on branch
 ai/sew-in-label, not released). For Rens, to confirm (not yet in the studio's Questions tab:
 the main session adds it):

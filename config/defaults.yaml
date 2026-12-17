@@ -194,13 +194,12 @@ features:                        # per-cover defaults, overridden per model
                                  # keeps dirt out
   vent_logo: true                # every air vent carries the logo (owner, 1 Oct 2026): a frame
                                  # marked LOGO on the hood, in pen
-  vent_logo_width_mm: 120        # to confirm: the logo's size on the hood
-  vent_logo_height_mm: 20        # to confirm: the logo's frame lies centred in the hood's straight
-                                 # strip at its open lower edge (vent_hood_strip_mm), the vent's long
-                                 # bottom side, upright (owner, 16 Oct 2026, T1: "aan de lange kant
-                                 # aan de onderkant van de airvent met het logo omhoog"; ADR-146);
-                                 # the T1 drawing writes LOGO in that strip (Wahab, 2 Dec 2026,
-                                 # ADR-185), so never taller than the strip. The hood is marked
+  vent_logo_diameter_mm: 50      # the logo is round (Rick, 17 Dec 2026, ADR-190: "5 cm doorsnede
+                                 # logo, 2 cm vanaf bovenkant omslag waar plastic band in zit,
+                                 # horizontaal gezien gecentreerd in het midden van de airvent"):
+  vent_logo_above_strip_mm: 20   # its lowest point this far above the top of the hood's strip (the
+                                 # fold the plastic insert sits in, vent_hood_strip_mm), centred
+                                 # across the hood, on the hood's outside. The hood is marked
                                  # TOP / OPEN EDGE with an UP arrow and its stitch lines, so it is
                                  # sewn on the right way up
   middle_cord: false             # a second drawcord halfway up the cover (table covers, owner
@@ -273,17 +272,26 @@ features:                        # per-cover defaults, overridden per model
                                  # width, holding the logo (T1: 270 x 30, "LOGO"); the plastic insert
                                  # (BOM: acrylic 27 x 2.5 cm) goes into the open edge (ADR-186)
   sew_label: true                # Rens via Rick, 11 Dec 2026 ("labels die ingestikt moeten worden
-                                 # moeten aangegeven worden op de cut pieces ... vooraf gezien in de
-                                 # rechterhoek, 5cm van de grond"; ADR-184): a rectangle the label's
-                                 # size with LABEL in it, in pen, on the piece at the cover's front,
-                                 # at its right end as seen from the front
-  sew_label_width_mm: 50         # to confirm: the sewn-in label's size, along the hem (W)
-  sew_label_height_mm: 25        # to confirm: ... and up (H)
-  sew_label_above_hem_mm: 50     # its bottom this far above the cover's lower end (the hem line,
-                                 # the finished folded edge, as vent_above_hem_mm): "5cm van de grond"
-  sew_label_from_corner_mm: 50   # to confirm: its outer side this far in from the front's right
-                                 # end (the vertical seam, or where the bottom edge turns away from
-                                 # the front: a rounded corner, a round cover 45 degrees right)
+                                 # moeten aangegeven worden op de cut pieces"; ADR-184); its place
+                                 # Rick, 17 Dec 2026 ("Voor het was/info label is het de bedoeling dat
+                                 # die altijd 100mm van de grond komt in een rechte hoek aan de
+                                 # achterzijde. En dan 100mm daarboven een positie voor de instruction
+                                 # manual. Beide worden dan gewoon met de seam meegestikt"; ADR-190):
+                                 # a rectangle the label's size with LABEL in it, in pen, on the piece
+                                 # at the cover's back, at its right end as seen from the back
+  sew_label_side: back           # the cover's side it goes on: back or front (ADR-184 had front)
+  sew_label_width_mm: 50         # to confirm: the wash/info label's size, along the hem (W)
+  sew_label_height_mm: 100       # to confirm: ... and up (H)
+  sew_label_above_hem_mm: 100    # its bottom this far above the cover's lower end (the hem line,
+                                 # the finished folded edge, as vent_above_hem_mm): "100mm van de grond"
+  sew_label_from_corner_mm: 0    # its outer side this far in from the side's right end (the vertical
+                                 # seam, or where the bottom edge turns away from the side: a rounded
+                                 # corner, a round cover 45 degrees right); 0: in the seam, sewn with it
+  sew_manual: true               # the instruction manual's place right above the label, the same
+                                 # outer side, marked MANUAL in pen (Rick, 17 Dec 2026; ADR-190)
+  sew_manual_width_mm: 100       # to confirm: the instruction manual's size, along the hem (W)
+  sew_manual_height_mm: 150      # to confirm: ... and up (H)
+  sew_manual_gap_mm: 100         # its bottom this far above the label's top ("100mm daarboven")
   handles: 0
   connect_sides: ""              # zip sets (owner, 3 Dec 2026, ADR-169): the side walls that open, piece names
                                  # comma separated ("skirt-left,skirt-front-2" on S46). Each becomes a removable

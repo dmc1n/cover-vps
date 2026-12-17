@@ -107,8 +107,12 @@ def test_two_open_walls_on_a_box_get_zipper_edges_with_the_zipper_allowance() ->
     texts = [t for t, _, _ in left.pen_text]
     assert "REMOVABLE SIDE PANEL" in texts and "ZIP" in texts
     assert f"ZIP {str(p['connect.zipper']).upper()}" in texts
-    # only the note that the sewn-in label keeps clear of the zipper and its seam (ADR-184)
-    assert all(w.startswith("sew-in label on skirt-front moved") for w in fin["warnings"])
+    # only the note that the sewn-in label keeps clear of the zipper and its seam (ADR-184): at
+    # the back's right end seen from the back (ADR-190), the seam with the open skirt-left; and
+    # on this 40 cm box no room for the instruction manual above it
+    assert any(w.startswith("sew-in label on skirt-back moved") for w in fin["warnings"])
+    assert all(w.startswith(("sew-in label on skirt-back moved", "no room for the instruction"))
+               for w in fin["warnings"])  # fmt: skip
 
 
 def test_the_openings_in_finished_json() -> None:
@@ -142,10 +146,12 @@ def test_a_piece_that_is_no_wall_does_not_open() -> None:
 # hashes are the ones after ADR-185 (11 Dec 2026): the vent hood is cut tapered, 280 x 315 ->
 # 270 x 250; every other piece is as before (checked piece by piece against main 6a55ac9). And
 # after ADR-186 (17 Dec 2026): the workshop's 30 mm seam allowance and 90 mm hem grow every
-# piece, the hood read as sewn sizes (330 x 310 cut).
+# piece, the hood read as sewn sizes (330 x 310 cut). And after ADR-190 (17 Dec 2026): the
+# vent logo round, 5 cm across, 2 cm above the hood's strip (only the hood's logo and the
+# logos on the cover moved).
 BEFORE_HASHES = {
-    "finished": "13b6b40d11dd42d9501de1a281cbf9abfd9d41f2f61c30a912dc4e4be48db6b8",
-    "cut.dxf": "d70a80f7da39f426566a1c0acd946b44f1429247881272a48840d5bcb6903f7a",
+    "finished": "92258654ef36653b1a37c174fd1231a2ec5bc58262f66df80b0fd4f7f8262e28",
+    "cut.dxf": "28a791e243e8eb926ce85d88c6448cadb1fa64d14deeb95c0024de6ca21206a9",
 }
 
 

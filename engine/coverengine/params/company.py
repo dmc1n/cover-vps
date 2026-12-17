@@ -20,11 +20,11 @@ from typing import Any
 
 FILE = "company-parameters.yaml"
 HISTORY = "company-parameters.log"
-# key -> (least, most); the most may name another key's value (the logo stays inside its strip
-# and its hood)
+# key -> (least, most); the most may name another key's value (the round logo stays inside its
+# hood; ADR-190)
 EDITABLE: dict[str, tuple[float, float | str]] = {
-    "features.vent_logo_width_mm": (10.0, "features.vent_hood_bottom_width_mm"),
-    "features.vent_logo_height_mm": (5.0, "features.vent_hood_strip_mm"),
+    "features.vent_logo_diameter_mm": (10.0, "features.vent_hood_top_width_mm"),
+    "features.vent_logo_above_strip_mm": (0.0, "features.vent_height_mm"),
 }
 
 

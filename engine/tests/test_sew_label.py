@@ -14,9 +14,23 @@ import pytest
 import shapely
 from coverengine.audit import label_checks, label_in_place
 from coverengine.finish.finish import Piece, finish, finished_set, vent_walls
-from test_finish import doc, params, wall
+from test_finish import doc, wall
+from test_finish import params as finish_params
 
-W, H, ABOVE, INSET = 50.0, 25.0, 50.0, 50.0  # the placeholders in config/defaults.yaml
+W, H, ABOVE, INSET = 50.0, 25.0, 50.0, 50.0  # ADR-184's place, held here (ADR-190 moved it)
+ADR_184 = {
+    "features.sew_label_side": "front",
+    "features.sew_label_width_mm": W,
+    "features.sew_label_height_mm": H,
+    "features.sew_label_above_hem_mm": ABOVE,
+    "features.sew_label_from_corner_mm": INSET,
+    "features.sew_manual": False,
+}
+
+
+def params(**overrides: Any) -> Any:
+    """ADR-184's front label (its tests below); `back()` the company default since ADR-190."""
+    return finish_params(**{**ADR_184, **overrides})
 
 
 def _box(
@@ -227,42 +241,64 @@ def box(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return d
 
 
-def test_on_a_built_box_the_label_is_at_the_front_right_5_cm_up(box: Path) -> None:
-    """The whole way: `cover export` on a cut box. The label is on the PEN layer of cut.dxf, on
-    the front piece, and carried to 3D it faces the front, its outer side 5 cm in from the
-    cover's right end, its bottom 5 cm above the cover's lower edge."""
+def test_on_a_built_box_the_label_is_in_the_back_seam_10_cm_up_the_manual_above(
+    box: Path,
+) -> None:
+    """The whole way with the company defaults: `cover export` on a cut box (Rick, 17 Dec 2026,
+    ADR-190: "Voor het was/info label is het de bedoeling dat die altijd 100mm van de grond komt
+    in een rechte hoek aan de achterzijde. En dan 100mm daarboven een positie voor de
+    instruction manual. Beide worden dan gewoon met de seam meegestikt"). The label is on the
+    PEN layer of cut.dxf, on the back piece, its outer side on the stitch line of the seam at
+    the back's right end as seen from the back (the cover's left, -x), its bottom 10 cm above
+    the cover's lower edge; carried to 3D it faces the back. The manual's rectangle lies 10 cm
+    above the label's top with the same outer side."""
     import ezdxf
 
+    reg = finish_params()
     fin = json.loads((box / "finished.json").read_text())
     lab = fin["sew_label"]
-    assert lab["piece"] == "skirt-front" and lab["rule"] == "seam" and lab["found_by"] == "3d"
+    assert lab["piece"] == "skirt-back" and lab["rule"] == "seam" and lab["found_by"] == "3d"
+    assert lab["side"] == "back" and lab["corner"] == "back-right"
+    assert lab["from_corner_mm"] == 0
+    assert not [w for w in fin["warnings"] if "label" in w or "manual" in w]
     data = np.load(box / "panels.npz")
     names = [p["name"] for p in json.loads((box / "panels.json").read_text())["panels"]]
-    mine = data["faces"][data["labels"] == names.index("skirt-front")]
-    front = data["vertices"][mine.ravel()]
-    low = front[front[:, 2] <= front[:, 2].min() + 1.0]  # its bottom edge
+    mine = data["faces"][data["labels"] == names.index("skirt-back")]
+    back = data["vertices"][mine.ravel()]
+    low = back[back[:, 2] <= back[:, 2].min() + 1.0]  # its bottom edge
     corners = np.asarray(lab["corners_3d_mm"])
-    assert lab["normal"] == pytest.approx([0.0, -1.0, 0.0], abs=0.05)
-    # 5 cm in from the front piece's right end (its seam with the right side)
-    assert float(low[:, 0].max()) - corners[:, 0].max() == pytest.approx(INSET, abs=2.0)
-    assert np.ptp(corners[:, 0]) == pytest.approx(W, abs=1.0)
-    assert lab["bottom_z_mm"] - lab["lower_edge_z_mm"] == pytest.approx(ABOVE, abs=2.0)
-    assert np.ptp(corners[:, 2]) == pytest.approx(H, abs=1.0)
-    assert corners[0][0] > corners[1][0]  # the outer side (by the right end) first
-    piece = next(p for p in fin["pieces"] if p["name"] == "skirt-front")
+    assert lab["normal"] == pytest.approx([0.0, 1.0, 0.0], abs=0.05)
+    # in the seam at the back's right end seen from the back: the cover's left (-x)
+    assert corners[:, 0].min() - float(low[:, 0].min()) == pytest.approx(0.0, abs=2.0)
+    lw, lh = float(reg["features.sew_label_width_mm"]), float(reg["features.sew_label_height_mm"])
+    assert (lw, lh) == (50, 100)
+    assert np.ptp(corners[:, 2]) == pytest.approx(lh, abs=1.0)
+    assert lab["bottom_z_mm"] - lab["lower_edge_z_mm"] == pytest.approx(100.0, abs=2.0)
+    rect = np.asarray(lab["label_mm"])[:4]
+    manual = np.asarray(lab["manual_mm"])[:4]
+    assert lab["manual_size_mm"] == [100, 150] and lab["manual_gap_mm"] == 100
+    assert np.ptp(manual, axis=0) == pytest.approx([100, 150], abs=0.5)
+    assert manual[:, 1].min() - rect[:, 1].max() == pytest.approx(100, abs=0.5)
+    assert manual[0][0] == pytest.approx(rect[0][0], abs=0.5)  # the same outer side
+    piece = next(p for p in fin["pieces"] if p["name"] == "skirt-back")
+    net = shapely.Polygon(piece["net_mm"])
+    assert net.exterior.distance(shapely.Point(rect[0])) < 1.0  # on the seam's stitch line
     for o in piece["openings_mm"]:
         assert not shapely.Polygon(piece["label_mm"]).intersects(shapely.Polygon(o))
+        assert not shapely.Polygon(manual).intersects(shapely.Polygon(o))
     doc_ = ezdxf.readfile(box / "cut.dxf")
-    pen = str(params()["export.pen_layer"])
-    texts = [e for e in doc_.modelspace() if e.dxftype() == "TEXT" and e.dxf.text == "LABEL"]
-    assert len(texts) == 1 and texts[0].dxf.layer == pen
-    [check] = label_checks(box, params())
+    pen = str(reg["export.pen_layer"])
+    for word in ("LABEL", "MANUAL"):
+        texts = [e for e in doc_.modelspace() if e.dxftype() == "TEXT" and e.dxf.text == word]
+        assert len(texts) == 1 and texts[0].dxf.layer == pen
+    [check] = label_checks(box, reg)
     assert check["ok"], check["detail"]
+    assert "back" in check["detail"]
 
 
-def test_an_open_front_keeps_the_label_off_its_zipper(box: Path, tmp_path: Path) -> None:
-    """A zip set's open side at the front (ADR-169): the label stays clear of its zipper
-    edges and their allowance."""
+def test_an_open_back_keeps_the_label_off_its_zipper(box: Path, tmp_path: Path) -> None:
+    """A zip set's open side at the back (ADR-169), where the label goes (ADR-190): the label
+    stays clear of its zipper edges and their allowance."""
     import shutil
 
     from coverengine.cli import main
@@ -270,13 +306,13 @@ def test_an_open_front_keeps_the_label_off_its_zipper(box: Path, tmp_path: Path)
     d = tmp_path / "box"
     shutil.copytree(box, d)
     (d / "cover.json").write_text(json.dumps({"format_version": 1, "parameters": {
-        "features": {"connect_sides": "skirt-front"}}}))  # fmt: skip
+        "features": {"connect_sides": "skirt-back"}}}))  # fmt: skip
     assert main(["export", str(d), "--force"]) == 0
     fin = json.loads((d / "finished.json").read_text())
     lab = fin["sew_label"]
-    assert lab["piece"] == "skirt-front"
+    assert lab["piece"] == "skirt-back"
     pattern = json.loads((d / "pattern.json").read_text())
-    p = next(x for x in pattern["panels"] if x["name"] == "skirt-front")
+    p = next(x for x in pattern["panels"] if x["name"] == "skirt-back")
     outline = np.asarray(p["outline_mm"])
     rect = shapely.Polygon(lab["label_mm"])
     keep = float(params()["connect.zipper_allowance_mm"])

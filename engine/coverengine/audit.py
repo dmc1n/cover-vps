@@ -605,9 +605,9 @@ def hood_checks(model_dir: Path, params: EffectiveParams) -> list[dict[str, Any]
 
 
 def logo_on_long_bottom_side(hood: dict[str, Any]) -> tuple[bool, str]:
-    """Whether a vent hood's logo frame (`logo_mm`) lies centred along the hood's lower edge,
-    upright: wider than high, centred across the hood, in the half by the open lower edge (the
-    hood's y runs up from that edge to the top edge sewn to the cover)."""
+    """Whether a vent hood's logo (`logo_mm`, the square round the round logo, ADR-190) is
+    round (as wide as high), centred across the hood, inside it and in the half by the open
+    lower edge (the hood's y runs up from that edge to the top edge sewn to the cover)."""
     try:
         frame = np.asarray(hood["logo_mm"], dtype=np.float64)
         cut = np.asarray(hood["cut_mm"], dtype=np.float64)
@@ -623,21 +623,22 @@ def logo_on_long_bottom_side(hood: dict[str, Any]) -> tuple[bool, str]:
     w, h = float(np.ptp(frame[:, 0])), float(np.ptp(frame[:, 1]))
     cx, cy = frame[:4].mean(axis=0)
     problems = []
-    if frame.min(axis=0)[0] < x0 or frame.min(axis=0)[1] < y0 or frame.max(axis=0)[0] > x1 \
-            or frame.max(axis=0)[1] > y1:  # fmt: skip
+    import shapely
+
+    if not shapely.Polygon(cut).buffer(1e-6).contains(shapely.Polygon(frame[:4])):
         problems.append("not inside the hood")
-    if w <= h:
-        problems.append("standing on its short side")
+    if abs(w - h) > 1.0:  # param-ok: mm, round
+        problems.append(f"{w:g} x {h:g} mm, not round")
     if abs(cx - (x0 + x1) / 2) > 1.0:  # param-ok: mm, centred
         problems.append(f"{abs(cx - (x0 + x1) / 2):.0f} mm off the hood's middle")
     if cy > (y0 + y1) / 2:
-        problems.append("in the hood's upper half, by its top edge (the short side)")
+        problems.append("in the hood's upper half, by its top edge")
     if problems:
         return False, "the logo is " + "; ".join(problems)
     from coverengine.finish.finish import MM_PER_CM as CM
 
-    return True, (f"{w / CM:g} x {h / CM:g} cm, centred along the hood's lower edge, "
-                  f"{(frame[:, 1].min() - y0) / CM:g} cm above it")  # fmt: skip
+    return True, (f"round, {w / CM:g} cm across, centred on the hood, its lowest point "
+                  f"{(frame[:, 1].min() - y0) / CM:g} cm above the hood's cut edge")  # fmt: skip
 
 
 def label_checks(model_dir: Path, params: EffectiveParams) -> list[dict[str, Any]]:
@@ -664,16 +665,21 @@ def label_in_place(
     fin: dict[str, Any], params: EffectiveParams, across: tuple[float, float] | None = None
 ) -> tuple[bool, str]:
     """Whether finished.json's sewn-in label is where ADR-184 puts it: its rectangle the
-    label's size, inside its piece clear of the seams and the vent openings; and on the 3D cover
-    (`label_3d`, when there): facing the front, in the right half of the cover as seen from the
-    front (`across`: the cover's left and right end), its bottom `sew_label_above_hem_mm` above
-    the cover's lower edge (within twice the cover's tolerance)."""
+    label's size, inside its piece clear of the seams (with `sew_label_from_corner_mm` under a
+    seam allowance it is sewn in the vertical seam, ADR-190, and only reaches the stitch line)
+    and the vent openings; and on the 3D cover (`label_3d`, when there): facing its side
+    (`sew_label_side`), in the right half of the cover as seen from that side (`across`: the
+    cover's left and right end), its bottom `sew_label_above_hem_mm` above the cover's lower
+    edge (within twice the cover's tolerance)."""
     import math
 
     import shapely
 
     from coverengine.finish.finish import MM_PER_CM as CM
+    from coverengine.finish.label import SIDES, side
 
+    facing = side(params)
+    face, right = SIDES[facing]
     lab = fin.get("sew_label")
     if not isinstance(lab, dict) or not lab.get("label_mm"):
         why = [w for w in fin.get("warnings", []) if "sew-in label" in str(w)]
@@ -700,7 +706,9 @@ def label_in_place(
     if not np.allclose(sides, sorted([w, h]), atol=1.0):  # param-ok: mm, drawn to size
         problems.append(f"{sides[1] / CM:g} x {sides[0] / CM:g} cm, not the label's size")
     shape, body = shapely.Polygon(rect), shapely.Polygon(net)
-    if not body.buffer(-a + 1.0).contains(shape):  # param-ok: mm, rounding in finished.json
+    in_seam = float(params["features.sew_label_from_corner_mm"]) < a  # type: ignore[arg-type]
+    room = body.buffer(1.0) if in_seam else body.buffer(-a + 1.0)  # param-ok: mm, rounding
+    if not room.contains(shape):
         problems.append("not inside its piece clear of the seams")
     holes = [
         shapely.Polygon(np.asarray(o, dtype=np.float64)) for o in piece.get("openings_mm") or []
@@ -711,19 +719,20 @@ def label_in_place(
     if lab.get("centre_3d_mm") and lab.get("normal"):
         n = np.asarray(lab["normal"], dtype=np.float64)
         c = np.asarray(lab["centre_3d_mm"], dtype=np.float64)
-        if float(-n[1]) < math.cos(math.radians(46.0)):  # param-ok: 45 degrees and rounding
-            problems.append("not on the front (it faces " + f"{n[0]:+.2f}, {n[1]:+.2f})")
-        if across is not None and c[0] < (across[0] + across[1]) / 2:
-            problems.append("in the left half seen from the front")
+        if float(n[:2] @ face) < math.cos(math.radians(46.0)):  # param-ok: 45 deg, rounding
+            problems.append(f"not on the {facing} (it faces " + f"{n[0]:+.2f}, {n[1]:+.2f})")
+        if across is not None and (c[0] - (across[0] + across[1]) / 2) * right[0] < 0:
+            problems.append(f"in the left half seen from the {facing}")
         up = float(lab["bottom_z_mm"]) - float(lab["lower_edge_z_mm"])
         if abs(up - above) > 2 * tol:
             problems.append(f"{up / CM:.1f} cm above the cover's lower edge, not {above / CM:g}")
         if across is not None:
-            where = f", {(across[1] - c[0]) / CM:.0f} cm from the right end of the cover"
+            end = across[1] if right[0] > 0 else across[0]
+            where = f", {abs(end - c[0]) / CM:.0f} cm from the right end seen from the {facing}"
     if problems:
         return False, f"the sew-in label on {lab.get('piece')}: " + "; ".join(problems)
     inset = float(lab["from_corner_mm"]) / CM
-    return True, (f"on {lab.get('id')} {lab.get('piece')}, {inset:g} cm in from the front's "
+    return True, (f"on {lab.get('id')} {lab.get('piece')}, {inset:g} cm in from the {facing}'s "
                   f"right end, {above / CM:g} cm above the hem{where}")  # fmt: skip
 
 
