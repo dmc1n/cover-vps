@@ -22,6 +22,7 @@ Note column.
 | pymeshlab | 2025.7.post1 | GPL3 | remeshing, repair filters | GPL-3.0: fine for internal use (ADR-013); review before distributing |
 | shapely | 2.1.2 | BSD 3-Clause | 2D offsets |  |
 | ezdxf | 1.4.4 | MIT License | DXF read and write |  |
+| spyrrow | 0.10.0 | see package |  |  |
 | ruamel.yaml | 0.19.1 | MIT | parameter file (config/defaults.yaml) |  |
 | matplotlib | 3.11.2 | Python Software Foundation License | DXF preview renders, plots |  |
 | pymupdf | 1.28.2 | see package | reading the owner's PDF drawings (learning) | AGPL-3.0: fine for internal use (ADR-037); review before distributing |
