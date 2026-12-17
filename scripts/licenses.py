@@ -74,6 +74,9 @@ def direct_dependencies() -> list[str]:
     return names
 
 
+TITLES = ("MIT License", "Apache License", "BSD 3-Clause License")  # a licence file's first line
+
+
 def licence_of(name: str) -> str:
     m = metadata(name)
     expr = m.get("License-Expression")
@@ -85,7 +88,17 @@ def licence_of(name: str) -> str:
     classifiers = [
         c.split(" :: ")[-1] for c in m.get_all("Classifier") or [] if c.startswith("License ::")
     ]
-    return ", ".join(classifiers) or "see package"
+    if classifiers:
+        return ", ".join(classifiers)
+    # no field and no classifier (spyrrow): the licence file's own title, when it has one
+    from importlib.metadata import distribution
+
+    for f in distribution(name).files or []:
+        if "licen" in f.name.lower():
+            first = (f.read_text() or "").strip().splitlines()[:1]
+            if first and first[0].strip() in TITLES:
+                return first[0].strip().removesuffix(" License")
+    return "see package"
 
 
 def table() -> str:
