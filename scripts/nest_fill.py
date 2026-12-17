@@ -34,9 +34,11 @@ def one(job: tuple[str, str, list[str]]) -> dict[str, Any]:
     d = Path(model)
     t0 = time.monotonic()
     try:
-        import yaml
+        trial = {}
+        if sets:  # a trial only (--set); the release's environment has no PyYAML (17 Dec 2026)
+            import yaml
 
-        trial = {k: yaml.safe_load(v) for k, v in (x.split("=", 1) for x in sets)}
+            trial = {k: yaml.safe_load(v) for k, v in (x.split("=", 1) for x in sets)}
         params = resolve_model(d, trial or None, registry=Registry.load(None))
         out, made = nest.make(d, params, Path(cache))
     except Exception as exc:  # noqa: BLE001 - one broken cover never stops the others
