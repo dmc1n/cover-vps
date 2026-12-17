@@ -7417,7 +7417,18 @@ a.icon-btn.ws-file {
      touch screen. !important because every field's own size (the Desk's remark 14px, many
      12-13px inputs, inline styles) must give way on a touch screen only; the desktop keeps
      its sizes. Pinch-zoom stays (no maximum-scale in the viewport tag). */
-  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"], [type="submit"], [type="reset"], [type="image"], [type="hidden"]),
+  input:not(
+    [type="checkbox"],
+    [type="radio"],
+    [type="range"],
+    [type="color"],
+    [type="file"],
+    [type="button"],
+    [type="submit"],
+    [type="reset"],
+    [type="image"],
+    [type="hidden"]
+  ),
   select,
   textarea {
     font-size: max(16px, 1em) !important;
@@ -7438,4 +7449,52 @@ a.icon-btn.ws-file {
   align-items: center;
   gap: 6px;
   flex: 0 1 auto;
+}
+
+/* the marker: the cut pieces nested on the roll (ADR-189) */
+.marker {
+  margin: 16px 0;
+}
+.marker-head {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+.marker-files {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.marker-roll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  margin-top: 8px;
+}
+.marker-roll svg {
+  display: block;
+  width: 100%;
+  min-width: 640px;
+  height: auto;
+}
+.marker-fabric {
+  fill: var(--bg);
+  stroke: var(--line-strong);
+  stroke-width: 3;
+}
+.marker-piece {
+  stroke: #b3261e;
+  stroke-width: 2.5;
+}
+.marker-label {
+  fill: #1c1c1e;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  font-family: inherit;
+  pointer-events: none;
+}
+.marker-empty {
+  margin: 12px 0;
 }

@@ -356,6 +356,35 @@ def for_model(
     return out
 
 
+def marker(
+    model_dir: Path, params: EffectiveParams, cache: Path | None
+) -> tuple[dict[str, Any], Path] | None:
+    """The cover's current marker for the studio (ADR-189): the nest's result with every copy's
+    outline where it lies (`outlines`: name and points, mm, x along the roll), and the path of
+    its files without suffix (<key>.svg, <key>.dxf). None when the current pieces are not nested
+    yet, or by the raster rule (no placements)."""
+    if cache is None:
+        return None
+    fin = json.loads((model_dir / "finished.json").read_text(encoding="utf-8"))
+    cfg = settings(params)
+    pieces = roll_pieces(fin, cfg["other_material"])
+    base = cache / key(pieces, cfg)
+    try:
+        out: dict[str, Any] = json.loads(base.with_suffix(".json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not out.get("placed"):
+        return None
+    rings = {name: ring for name, ring, _ in pieces}
+    out["outlines"] = [
+        {"name": p["name"],
+         "points": [[round(float(x), 1), round(float(y), 1)]
+                    for x, y in placed_outline(rings[p["name"]], p)]}
+        for p in out["placed"] if p["name"] in rings
+    ]  # fmt: skip
+    return out, base
+
+
 def make(model_dir: Path, params: EffectiveParams, cache: Path) -> tuple[dict[str, Any], bool]:
     """Nest the cover's pieces into the cache when they are not there yet; (result, made)."""
     fin = json.loads((model_dir / "finished.json").read_text(encoding="utf-8"))

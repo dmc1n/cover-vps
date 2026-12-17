@@ -7227,3 +7227,24 @@ own value was already on its Adjust tab.
 
 **Tests.** apps/api/tests/test_company_parameters.py: set and clear; only an admin, only the
 listed keys, within limits; a cover uses it under its own value, and not without COVER_DATA_DIR.
+
+## ADR-189 — The marker in the studio: the cut pieces drawn on the roll (17 Dec 2026)
+
+**Context.** Owner, 17 Dec 2026, on the Sparrow marker (ADR-187): "implementeren niet alleen
+downloaden maar ook visueel weergeven".
+
+**Decision.**
+- `nest.marker(model_dir, params, cache)`: the cover's current nest (the cache key of its pieces
+  now) with every copy's outline where it lies; None when not nested yet or nested by the raster
+  rule (no placements).
+- GET /api/models/{id}/marker (JSON: length, usable width, efficiency, pieces, outlines),
+  /marker.svg and /marker.dxf. The marker is the cutting file's geometry: viewers never get it
+  and the workshop only where the Desk approved the cut (`_outline_gate`, ADR-147); the DXF waits
+  for the Desk's approval like cut.dxf (`desk.gate`, ADR-079). Not nested yet: a 404 that says
+  the nest runs every night.
+- The cover page's Pieces tab draws it under the cut pieces (Marker.tsx): the roll, each piece
+  in its own soft colour with its name, "On the roll: L m x W cm, n% used", and the SVG and
+  Marker DXF buttons (the DXF locked until approved, as the cut DXF).
+
+**Tests.** apps/api/tests/test_marker.py: 404 before the nest, the outlines after, SVG served,
+the DXF gated on a drawing cover, viewers refused.

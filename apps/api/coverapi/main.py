@@ -326,6 +326,40 @@ def create_app(
         except (ParamError, KeyError) as exc:
             raise HTTPException(400, str(exc)) from None
 
+    # ---- the marker: the cover's pieces nested on the roll (ADR-187, ADR-189) -----------------
+    def _marker(model_id: str, request: Request) -> tuple[Path, dict[str, Any], Path]:
+        from coverengine.export import nest
+        from coverengine.params.registry import resolve_model
+
+        d = model_or_404(model_id)
+        if not (d / "finished.json").is_file():
+            raise HTTPException(404, "no cut pieces yet")
+        _outline_gate(d, request)  # the cutting file's geometry: as cut.svg (ADR-147)
+        found = nest.marker(d, resolve_model(d), nest.cache_dir(store.models))
+        if found is None:
+            raise HTTPException(404, "not nested yet: the nest runs every night (nest_fill)")
+        return d, found[0], found[1]
+
+    @app.get("/api/models/{model_id}/marker")
+    def marker(model_id: str, request: Request) -> dict[str, Any]:
+        _, out, _ = _marker(model_id, request)
+        keep = ("length_mm", "area_m2", "efficiency", "pieces", "engine", "outlines")
+        return {**{k: out.get(k) for k in keep}, "usable_mm": out["settings"]["usable_mm"]}
+
+    @app.get("/api/models/{model_id}/marker.{kind}")
+    def marker_file(model_id: str, kind: str, request: Request) -> FileResponse:
+        if kind not in ("svg", "dxf"):
+            raise HTTPException(404, "marker.svg or marker.dxf")
+        d, _, base = _marker(model_id, request)
+        if kind == "dxf":  # a cutting-table file: only an approved cover, as cut.dxf (ADR-079)
+            desk.gate(d, model_id, request)
+        path = base.with_suffix(f".{kind}")
+        if not path.is_file():
+            raise HTTPException(404, f"no marker.{kind}")
+        media = "image/svg+xml" if kind == "svg" else "application/dxf"
+        return FileResponse(path, media_type=media, filename=f"{model_id}-marker.{kind}",
+                            headers={"Cache-Control": "no-cache"})  # fmt: skip
+
     # ---- the company settings the owner changes himself (ADR-188) ------------------------------
     @app.get("/api/admin/company-parameters")
     def company_parameters(request: Request) -> dict[str, Any]:

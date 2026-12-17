@@ -23,6 +23,7 @@ import { AiAdvice } from "./AiAdvice";
 import { ModelInfo, Revisions } from "./Catalogue";
 import { AllCovers, NewCover } from "./Covers";
 import { CuttingFile } from "./CutView";
+import { Marker } from "./Marker";
 import { Heading, Icon, IconButton, IconLink, Info, StatusChip } from "./icons";
 import { Tpl } from "./layout";
 import { Search } from "./Search";
@@ -1160,6 +1161,7 @@ function CutPieces({ model, stamp }: { model: ModelDetail; stamp: number }) {
           alt="cut pieces"
         />
       </div>
+      <Marker id={model.id} stamp={stamp} dxfOk={model.dxf_ok !== false} />
       <table className="list">
         <thead>
           <tr>
