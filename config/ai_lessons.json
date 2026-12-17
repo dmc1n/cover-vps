@@ -292,5 +292,25 @@
     "check": "audit check 'decided vents' (vents_total 4 in the pair's drawing_shape.json, ADR-116); ADR-148.",
     "applies_to": "all",
     "ai_model": "approver"
+  },
+  {
+    "time": 1796990400,
+    "model_id": "all",
+    "complaint": "Rens via Rick, 11 Dec 2026: 'labels die ingestikt moeten worden moeten aangegeven worden op de cut pieces, wij zouden die altijd vanaf vooraf gezien in de rechterhoek plaatsen 5cm van de grond' - the sewn-in label's place was not on the cut pieces.",
+    "cause": "The cutting file marked vents, logos, seams and cord exits on the PEN layer, but not where the workshop sews in the label, so it was placed by eye.",
+    "rule": "Every cover carries a PEN rectangle the label's size with LABEL in it on the piece at the cover's front, at its right end as seen from the front (5 cm in from the seam or corner; a round cover 45 degrees right of straight ahead), its bottom 5 cm above the hem line, clear of vents, zippers, seams and other marks (features.sew_label*, ADR-184).",
+    "check": "audit check 'sew-in label' (finished.json's sew_label: on the front, right half, 5 cm up, the label's size, inside its piece, off the vents); engine/tests/test_sew_label.py; ADR-184.",
+    "applies_to": "all",
+    "ai_model": "owner"
+  },
+  {
+    "time": 1796947200,
+    "model_id": "drawing-t1",
+    "complaint": "The vents are not tapered yet on the cut patterns (Rens/Kevin via the owner, 11 Dec 2026: 'De vents lijken nog niet tapered te zijn op de cut patterns'; Wahab's redraw FURNITURE COVER T1 of 2 Dec 2026, page 5, P7 VENT).",
+    "cause": "The vent hood was cut as a 280 x 315 mm rectangle (the opening plus allowances plus 80 mm depth); the workshop's hood is a tapered piece.",
+    "rule": "Every vent hood is cut tapered: a straight 270 x 30 mm strip at its open lower edge holding the logo, then the sides taper to a 250 mm top edge sewn to the cover, 250 mm high in all (the opening's height plus 30 mm); cut sizes, to confirm. Only the drawing's vent (hood and logo strip) is taken from T1; the rest of that drawing is not used (owner, 11 Dec 2026).",
+    "check": "audit check 'vent hood' (finished.json's hood outline is finish.hood_outline for the cover's parameters); features.vent_hood_*; ADR-185.",
+    "applies_to": "all",
+    "ai_model": "approver"
   }
 ]

@@ -15,6 +15,7 @@ dependencies = [
   "pymeshlab",
   "shapely",
   "ezdxf",
+  "spyrrow==0.10.0",
   "ruamel.yaml",
   "matplotlib",
   "pymupdf",

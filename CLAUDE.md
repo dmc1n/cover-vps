@@ -41,12 +41,12 @@ This target is ours; if reality differs, change it in docs/DECISIONS.md with the
 Each assumption below is a key in `config/defaults.yaml`; confirming or changing it is a
 one-line edit there.
 
-- Double-stitched seam construction (`stitching.*`): seam type, allowance width (assumed
-  15 mm), allowance on one or both panels, whether cut notches are acceptable for stitching.
+- Double-stitched seam construction (`stitching.*`): seam type, allowance width (30 mm,
+  the workshop's: Wahab's BOMs, owner 17 Dec 2026, ADR-186), allowance on one or both panels, whether cut notches are acceptable for stitching.
 - Weld overlap width (`welding.overlap_mm`), for models set to welded. Assumed 30 mm, carried
   entirely by the upper (outer) panel.
 - Hem construction (`hem.*`, `hull.hem_height_mm`). Assumed a welded hem with a drawcord or
-  elastic channel, 50 mm allowance, hem edge 50 mm above the ground.
+  elastic channel, 90 mm allowance (the workshop's, ADR-186), hem edge 50 mm above the ground.
 - Standard features: drawcord hem, wind straps with buckles, handles: which are standard,
   which optional per model? Air vents are standard (owner, 2026-09-30): 25 x 22 cm (W x H), bottom
   edge 5 cm above the lower end of the cover, one per full metre of hem length, spread evenly,
@@ -57,9 +57,18 @@ one-line edit there.
   for one per metre never wider than 90 degrees, a short piece beside its side's vent a note, ADR-155). By hand
   (`features.vent_positions`) a vent may go one panel up, over the seam on top of a low wall (D1/D2, ADR-142), or at a height given as "piece@fraction@cm" (L3, ADR-144). Built as a cut opening with a hood of extra fabric holding a plastic insert
   that keeps it open, and a membrane inside against dirt (`features.vent_*`, pieces in M5).
-  The logo's frame lies centred along the hood's open lower edge (the vent's long bottom side),
+  The hood is cut tapered as on Wahab's T1 drawing (Rens/Kevin, 11 Dec 2026, ADR-185;
+  `features.vent_hood_*`, cut sizes to confirm): a 270 x 30 mm strip at its open lower edge,
+  the sides tapering to a 250 mm top edge, the opening's height + 30 mm high (250).
+  The logo's frame lies centred in that strip, along the vent's long bottom side,
   upright; the hood is marked TOP / OPEN EDGE with an UP arrow (owner, 16 Oct 2026, T1, ADR-146;
   `features.vent_logo_*`). The 3D view shows it from finished.json (Show ▾ → Logo).
+- Sewn-in label (Rens via Rick, 11 Dec 2026, ADR-184; `features.sew_label*`): a PEN rectangle the
+  label's size with LABEL in it on the piece at the cover's front, at its right end as seen from the
+  front, its bottom 5 cm above the hem line, its outer side 5 cm in from the seam or corner (a round
+  cover: 45 degrees right of straight ahead); clear of vents, zippers, seams and pen marks, else
+  moved along the piece. Assumed 50 x 25 mm and the 5 cm inset (to confirm). finished.json's
+  `sew_label` (with its 3D place); audit check "sew-in label".
 - Machine make and model, and its DXF conventions (layer names, whether it draws TEXT entities
   or needs stroked lines, arc support). Learned in M0 by cutting a test sheet.
 - Sample models: 3 to 5 representative STEP or STL files in `testdata/models/` (git-ignored,
@@ -238,6 +247,8 @@ uv run python scripts/desk_marks.py MODEL_DIR PICTURE OUT   the Desk picture's r
 uv run python scripts/fewer_compare.py OUT.png --pdf F --old DIR --new DIR   drawing, old and new cover side by side
 uv run python scripts/vents_compare.py OUT.png --old DIR --new DIR [--pics ...]   a cover's vents before/after, with the Desk's marked pictures (ADR-101)
 uv run python scripts/innerwalls_sweep.py LIST.json --out out/innerwalls [--staged DIR]   covers with inner walls rebuilt in staging, vents on the front walls, checked twice (ADR-110)
+uv run python scripts/label_sweep.py OUT --from STAGED_DIR [--shapes box_with_legs,chair]   the sewn-in label on covers
+                                             rebuilt in staging: where it lands (results.json), a front view + flat piece per cover (ADR-184)
 uv run python scripts/answers_stage.py SPECS.json --out out/answers [--only a,b]   covers rebuilt in staging from the Desk's answers
                                              (cover.json changes, per-model files), audit + re-measure + compare picture (ADR-117)
 uv run python scripts/given_build.py OUT [--shapes testdata/drawing_shapes] [--only a,b]   drawing covers from a shape a person read

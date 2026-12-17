@@ -1,4 +1,4 @@
-"""Nest every cover's pieces on their true shape for the costing (ADR-166).
+"""Nest every cover's pieces on their true shape for the costing (ADR-166; Sparrow, ADR-187).
 
     COVER_DATA_DIR=~/cover-data uv run python scripts/nest_fill.py [--only a,b] [--workers N]
         [--report OUT.json] [--cache DIR]

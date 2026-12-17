@@ -169,7 +169,9 @@ construction:                    # how panels are joined; a dropdown per model i
   method: double_stitch          # double_stitch | welded   (double stitching is today's practice)
 
 stitching:                       # used when construction.method is double_stitch
-  allowance_mm: 15               # to confirm; seam allowance for the double-stitched seam
+  allowance_mm: 30               # seam allowance for the double-stitched seam: 3 cm, the workshop's
+                                 # (Wahab's BOMs D5/D7/S3/S43/S45, 15 Dec 2026: every sewn edge 3 cm;
+                                 # owner 17 Dec 2026, ADR-186)
   sides: both                    # both | lap   to confirm: allowance on both panels of a seam, or
                                  # only on the panel that laps over
 
@@ -180,7 +182,9 @@ welding:                         # used when construction.method is welded
 hem:
   type: drawcord_channel         # drawcord_channel | elastic_channel | plain   every cover has a
                                  # drawcord at the bottom to tighten it (owner, 1 Oct 2026)
-  allowance_mm: 50               # to confirm
+  allowance_mm: 90               # below the hem line, the drawcord channel folded in: 9 cm, the
+                                 # workshop's (Wahab's BOMs, 15 Dec 2026: a skirt is cut 12 cm over its
+                                 # height, 3 cm seam + 9 cm hem; owner 17 Dec 2026, ADR-186)
   cord_exits: 2
 
 features:                        # per-cover defaults, overridden per model
@@ -191,13 +195,14 @@ features:                        # per-cover defaults, overridden per model
   vent_logo: true                # every air vent carries the logo (owner, 1 Oct 2026): a frame
                                  # marked LOGO on the hood, in pen
   vent_logo_width_mm: 120        # to confirm: the logo's size on the hood
-  vent_logo_height_mm: 40        # to confirm
-  vent_logo_above_edge_mm: 35    # to confirm (the insert's channel): the logo's frame centred along
-                                 # the hood's open lower edge, the vent's long bottom side, upright,
-                                 # its bottom this far above that edge (owner, 16 Oct 2026, T1: "aan
-                                 # de lange kant aan de onderkant van de airvent met het logo
-                                 # omhoog"; ADR-146). The hood is marked TOP / OPEN EDGE with an UP
-                                 # arrow and its stitch lines, so it is sewn on the right way up
+  vent_logo_height_mm: 20        # to confirm: the logo's frame lies centred in the hood's straight
+                                 # strip at its open lower edge (vent_hood_strip_mm), the vent's long
+                                 # bottom side, upright (owner, 16 Oct 2026, T1: "aan de lange kant
+                                 # aan de onderkant van de airvent met het logo omhoog"; ADR-146);
+                                 # the T1 drawing writes LOGO in that strip (Wahab, 2 Dec 2026,
+                                 # ADR-185), so never taller than the strip. The hood is marked
+                                 # TOP / OPEN EDGE with an UP arrow and its stitch lines, so it is
+                                 # sewn on the right way up
   middle_cord: false             # a second drawcord halfway up the cover (table covers, owner
                                  # 1 Oct 2026; on in the table preset): a pen line on the sides
   vent_min_height_mm: 100        # a low side gets a lower opening (same width, same insert,
@@ -251,7 +256,34 @@ features:                        # per-cover defaults, overridden per model
                                  # true: that piece simply has none, its side one vent fewer, the
                                  # rest by the rule (owner, 12 Oct 2026, QUESTIONS 81: the BBQ
                                  # covers' narrow strip beside the side tables; on in presets/bbq)
-  vent_hood_depth_mm: 80        # to confirm; the hood piece is this much deeper than the vent
+  vent_hood_bottom_width_mm: 270 # the vent hood is a tapered piece (Rens/Kevin, T1 drawing by Wahab
+                                 # 2 Dec 2026, owner 11 Dec 2026, ADR-185: "de vents lijken nog niet
+                                 # tapered te zijn"): a straight strip at its open lower edge, then its
+                                 # sides taper to the top edge sewn to the cover. Only the drawing's
+                                 # vent is used (owner, 11 Dec 2026). SEWN sizes: the cut adds
+                                 # stitching.allowance_mm all round (Wahab's BOM, 15 Dec 2026: "Air
+                                 # Vents" cut 33 x 31 cm = 27 x 25 + 3 cm each side; owner 17 Dec 2026,
+                                 # ADR-186). This is the open lower edge's width
+  vent_hood_top_width_mm: 250    # its top edge, sewn to the cover over the opening (sewn; to confirm, ADR-185)
+  vent_hood_over_opening_mm: 30  # the hood's height is the opening's (vent_height_mm) plus this (T1:
+                                 # 250 = 220 + 30; to confirm, ADR-185); a lower opening (a model's
+                                 # lower vent_height_mm) a shorter taper, the widths kept. One hood
+                                 # per cover: an opening lowered on a low piece keeps it (owner, 1 Oct)
+  vent_hood_strip_mm: 30         # the straight strip at the open lower edge, the hood's full bottom
+                                 # width, holding the logo (T1: 270 x 30, "LOGO"); the plastic insert
+                                 # (BOM: acrylic 27 x 2.5 cm) goes into the open edge (ADR-186)
+  sew_label: true                # Rens via Rick, 11 Dec 2026 ("labels die ingestikt moeten worden
+                                 # moeten aangegeven worden op de cut pieces ... vooraf gezien in de
+                                 # rechterhoek, 5cm van de grond"; ADR-184): a rectangle the label's
+                                 # size with LABEL in it, in pen, on the piece at the cover's front,
+                                 # at its right end as seen from the front
+  sew_label_width_mm: 50         # to confirm: the sewn-in label's size, along the hem (W)
+  sew_label_height_mm: 25        # to confirm: ... and up (H)
+  sew_label_above_hem_mm: 50     # its bottom this far above the cover's lower end (the hem line,
+                                 # the finished folded edge, as vent_above_hem_mm): "5cm van de grond"
+  sew_label_from_corner_mm: 50   # to confirm: its outer side this far in from the front's right
+                                 # end (the vertical seam, or where the bottom edge turns away from
+                                 # the front: a rounded corner, a round cover 45 degrees right)
   handles: 0
   connect_sides: ""              # zip sets (owner, 3 Dec 2026, ADR-169): the side walls that open, piece names
                                  # comma separated ("skirt-left,skirt-front-2" on S46). Each becomes a removable
@@ -402,8 +434,15 @@ nest:                            # the costing's fabric length, nested on the pi
                                  # one S46, 3 Dec 2026: 4656 mm, ours of the same pieces 4650; ADR-168)
   width_mm: 1470                 # the width the cutting table nests on (its S46 nest, 3 Dec 2026); 0: the
                                  # roll's usable_width_mm (which also limits a piece's width, rule 5)
-  angle_step_deg: 15             # pieces are turned in these steps (the fabric has no direction)
-  orders: 5                      # piece orders tried (largest, longest, then shuffled); the shortest wins
+  engine: sparrow                # sparrow | raster   Sparrow (ADR-187, owner 17 Dec 2026: "onze interne
+                                 # nesting tool moet beter kunnen"): the state of the art, MIT; raster: the
+                                 # first estimate (ADR-166), also for a piece wider than the roll in every turn
+  evaluations: 6000000           # Sparrow's budget per cover (one thread, fixed seed: the same nest every
+                                 # run): about 15 s; D5 7.77 m, S43 7.38 m (ADR-187)
+  seconds: 120                   # Sparrow's time limit per cover, should the budget take longer
+  angle_step_deg: 0              # pieces are turned in these steps; 0: any turn (the fabric has no
+                                 # direction; the raster rule then turns in 15 degree steps)
+  orders: 5                      # raster: piece orders tried (largest, longest, then shuffled); the shortest wins
   other_material: "vent-membrane"  # pieces cut from another material (the vent membrane is sling),
                                  # comma separated name prefixes; not on the fabric roll
 

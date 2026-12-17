@@ -38,13 +38,27 @@ logo op de genaaide kap komt: midden langs de onderkant van de vent, rechtop, le
 buiten. Het kader komt uit het snijbestand zelf (dezelfde maat en plek als op de kap P7 in de
 DXF), dus de 3D kan niet iets anders laten zien dan wat de snijtafel tekent.
 
-Op de kap in de DXF staan nu ook de stiklijnen (boven en opzij, onder open), **TOP: SEW TO
-COVER** met een pijl omhoog, en **OPEN EDGE, INSERT** aan de onderrand. Het kader zit 3,5 cm
-boven die onderrand (`features.vent_logo_above_edge_mm`, nog te bevestigen).
+De kap P7 is taps (Rens/Kevin, tekening T1 van Wahab, 2 Dec 2026, ADR-185): onder, aan de open
+rand, een rechte strook van 27 x 3 cm, daarboven lopen de zijkanten schuin naar een bovenrand van
+25 cm; 25 cm hoog in totaal (snijmaten, nog te bevestigen). In de DXF staan de stiklijnen
+(boven en langs de schuine zijkanten, onder open), de lijn boven de strook, **TOP: SEW TO
+COVER** met een pijl omhoog, en **OPEN EDGE, INSERT** net boven de strook. Het logokader
+(12 x 2 cm, nog te bevestigen) zit midden in die strook (`features.vent_hood_*`,
+`features.vent_logo_*`).
 
 Staat er **Logo position not computed yet: run again**, dan is de hoes gemaakt voordat het
 logo werd vastgelegd: bouw hem opnieuw (export). Een hoes met vents gaat daarna terug naar de
 Desk, omdat de kap in het snijbestand verandert.
+
+## Het ingenaaide label
+
+Op het stuk aan de voorkant van de hoes staat met de pen een rechthoek met LABEL erin
+(5 × 2,5 cm, nog te bevestigen): daar naai je het label in. Rechts zoals je vóór het meubel
+staat, de rechterkant van het label 5 cm van de naad (of van waar een ronde hoek wegdraait;
+een ronde hoes: 45 graden rechts van recht vooruit), de onderkant 5 cm boven de zoom
+(Rens, 11 dec 2026, ADR-184). Op de snijlijst staat op welk stuk; op de checklist staan beide
+maten onder "The cover", om na te meten. Zit er een vent of rits in de weg, dan schuift het
+label langs het stuk op en zegt de export dat.
 
 ## De checklist (PDF)
 

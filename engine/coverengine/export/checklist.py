@@ -225,7 +225,7 @@ def _first_page(
     y = top - rows_n * vh - (rows_n - 1) * VIEW_GAP_MM - 8.0  # param-ok: layout
     room = int((y - 22) / ROW) - 2  # param-ok: layout, rows above the footer
     cols = [("What", 56.0, "l"), ("Should be", 16.0, "r"), *MEASURE_COLUMNS]  # param-ok: layout
-    rows = [[p["label"], cm(p["mm"]), "", ""] for g in ("Overall", "Skirt")
+    rows = [[p["label"], cm(p["mm"]), "", ""] for g in ("Overall", "Skirt", "Label")
             for p in by_group.get(g, [])]  # fmt: skip
     sheet.table(MARGIN, y, "The cover (cm)", cols, rows[:room])
 

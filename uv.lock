@@ -357,6 +357,7 @@ dependencies = [
     { name = "scikit-image" },
     { name = "scipy" },
     { name = "shapely" },
+    { name = "spyrrow" },
     { name = "trimesh" },
     { name = "warp-lang" },
 ]
@@ -385,6 +386,7 @@ requires-dist = [
     { name = "scikit-image" },
     { name = "scipy" },
     { name = "shapely" },
+    { name = "spyrrow", specifier = "==0.10.0" },
     { name = "trimesh" },
     { name = "uvicorn", marker = "extra == 'api'" },
     { name = "warp-lang", specifier = ">=1.17" },
@@ -1671,6 +1673,35 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/e8/c4/ba2f8066cceb6f23394729afe52f3bf7adec04bf9ed2c820b39e19299111/sortedcontainers-2.4.0.tar.gz", hash = "sha256:25caa5a06cc30b6b83d11423433f65d1f9d76c4c6a0c90e3379eaa43b9bfdb88", size = 30594, upload-time = "2021-05-16T22:03:42.897Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/32/46/9cb0e58b2deb7f82b84065f37f3bffeb12413f947f9388e4cac22c4621ce/sortedcontainers-2.4.0-py2.py3-none-any.whl", hash = "sha256:a163dcaede0f1c021485e957a39245190e74249897e2ae4b2aa38595db237ee0", size = 29575, upload-time = "2021-05-16T22:03:41.177Z" },
+]
+
+[[package]]
+name = "spyrrow"
+version = "0.10.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d1/f6/f5c0180e73d5eae482f055ac82c5f17d2ee0b467aa05559e3ce9bb5729c7/spyrrow-0.10.0.tar.gz", hash = "sha256:464964c0f3532857f36b06ecd606a8bd98035e749e5352fe4b399b3e492e9179", size = 97763, upload-time = "2026-11-23T15:29:31.187Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/af/2d/f6491ec529a0b125c624c6d79581fa491156d011c4e661ef39d4af4d6c56/spyrrow-0.10.0-cp312-cp312-macosx_10_12_x86_64.whl", hash = "sha256:70523a43eb5c037f9de421f62837486afab7299202bd8a98b878d6de0744407b", size = 878661, upload-time = "2026-11-23T15:28:17.552Z" },
+    { url = "https://files.pythonhosted.org/packages/66/3a/de49879d4f0f39e386273174bea7137b5b3b04906948954231d3286d4edb/spyrrow-0.10.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:02d27626b8adc8788ef87cdd2fe5c381d24e0d2bbea058d7a9f35330efff58b4", size = 859365, upload-time = "2026-11-23T15:28:22.892Z" },
+    { url = "https://files.pythonhosted.org/packages/ec/38/0bc098654bc331e65564553d86d0cfcdd8d49291e25f1e0e75364e5f266d/spyrrow-0.10.0-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:d561718b660ded3099d994957274917eb8da9b09c34d23a1225005b6f27447f6", size = 949552, upload-time = "2026-11-23T15:26:56.144Z" },
+    { url = "https://files.pythonhosted.org/packages/74/89/b3e6cb5343e4c992a716ba26e8ed2762dc346ab7b6e118e6fa32b5ed2845/spyrrow-0.10.0-cp312-cp312-manylinux2014_armv7l.manylinux_2_17_armv7l.whl", hash = "sha256:dcdb5eb3053b6c417d4b304a1f9830c606db50b55a316ed427c35971c74a253a", size = 949823, upload-time = "2026-11-23T15:27:10.098Z" },
+    { url = "https://files.pythonhosted.org/packages/a0/b3/eb93f556618ef63197b4a71c713017c174eeed76a8c4d0d1c58c6b080fd8/spyrrow-0.10.0-cp312-cp312-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:f5fe53087c0f1c4acde1956b082d394e61ed412debda386f19c772737ae8e439", size = 1052870, upload-time = "2026-11-23T15:27:53.634Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/82/8b12c22532402f53fcdf6a132522dad9185041552a133842898440a6640f/spyrrow-0.10.0-cp312-cp312-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl", hash = "sha256:b14d070d58bb833b30ec8a53ef9506d03e01f9d0db672d23dbbb19c16722edc2", size = 1198654, upload-time = "2026-11-23T15:27:23.833Z" },
+    { url = "https://files.pythonhosted.org/packages/43/fb/b4452d7f277eed461bda4fb4d240ee2c6f01d9b76eeefa9ec124b9b07b79/spyrrow-0.10.0-cp312-cp312-manylinux2014_s390x.manylinux_2_17_s390x.whl", hash = "sha256:4449e4e1b464cfd15c2627a8d83e2b89cd99a8e8a96e2820c849dcb946b6151c", size = 1048420, upload-time = "2026-11-23T15:27:38.395Z" },
+    { url = "https://files.pythonhosted.org/packages/81/b8/54e8eb17de3d0847c7e1c614e3f4265f7980a349374c74664e091c56b634/spyrrow-0.10.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:08e7e4f4c3b07a42af270fe1071edcbb3de87d494d91e64afadf2cddbafa5af0", size = 969355, upload-time = "2026-11-23T15:28:06.153Z" },
+    { url = "https://files.pythonhosted.org/packages/ea/02/20f53370d7e9f2736a89d6da69a1f714072021bd268e2c5d82cc04c4ad4c/spyrrow-0.10.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:c9e9b7ecf8a5888d227bddc9630006159c10f9c97114f8a021404770516e5936", size = 1124501, upload-time = "2026-11-23T15:28:32.859Z" },
+    { url = "https://files.pythonhosted.org/packages/99/2f/32bec6c82246a5bff20fdbb5477c9e7966849e5472dabacae379c60d6638/spyrrow-0.10.0-cp312-cp312-musllinux_1_2_armv7l.whl", hash = "sha256:f1fab6885ededa0c30696bf115cd817420abc2e4d77c8a6043c19523397c13e9", size = 1222362, upload-time = "2026-11-23T15:28:47.702Z" },
+    { url = "https://files.pythonhosted.org/packages/f3/76/63ee29bff0f08b1e42b36fbb712366abd04f4d654287c519df05c345e420/spyrrow-0.10.0-cp312-cp312-musllinux_1_2_i686.whl", hash = "sha256:3aa83f7d69753a24aba07d87f037b8da146329ed876339969df1954d841f8af5", size = 1238676, upload-time = "2026-11-23T15:29:02.721Z" },
+    { url = "https://files.pythonhosted.org/packages/c5/a2/ebe43abd270564e885b15c0ab00a7b990084ee9b54779fe0e76371c3e1bc/spyrrow-0.10.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:de83c8d90c3ad8c51f58afe5294c4541641f769b4904153d87be6750708873dd", size = 1182876, upload-time = "2026-11-23T15:29:18.424Z" },
+    { url = "https://files.pythonhosted.org/packages/93/14/c36d27c7b15bfde851a4dc09c271144ca247883b739e6c0aa40843e55d7e/spyrrow-0.10.0-cp312-cp312-win_amd64.whl", hash = "sha256:05141ea6a22113bd4fa6b4e2e07c05462a24c6da12f3b9a2f9e715b2f2fd4a18", size = 709951, upload-time = "2026-11-23T15:29:33.521Z" },
+    { url = "https://files.pythonhosted.org/packages/96/05/d7004775b452e5f496e521268539374d73074fb36f8777b09a351ac05538/spyrrow-0.10.0-pp312-pypy312_pp80-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:a48dac48fc982629ea01143bc87ce011bd80152ea1f5c7ea05c8b17253e60fbf", size = 950611, upload-time = "2026-11-23T15:27:06.21Z" },
+    { url = "https://files.pythonhosted.org/packages/d8/56/78f2de452075c52d136a579be46453b30314ee315936536db64fd3f73279/spyrrow-0.10.0-pp312-pypy312_pp80-manylinux2014_armv7l.manylinux_2_17_armv7l.whl", hash = "sha256:269075d1e01582f54c263b9705c3a4adf142549cd5d61cad18e6a11041853a00", size = 950200, upload-time = "2026-11-23T15:27:19.514Z" },
+    { url = "https://files.pythonhosted.org/packages/19/75/bca2db323223d2f0ca4af3b913a9dadd3df57937edd99b661f8d5952ff2b/spyrrow-0.10.0-pp312-pypy312_pp80-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl", hash = "sha256:efb11a0981cba05d0a0dd1ea0fccd11b45939e5c9157344b6a2dde8e62c7dfdc", size = 1197852, upload-time = "2026-11-23T15:27:34.087Z" },
+    { url = "https://files.pythonhosted.org/packages/ea/16/4e91d5f300174e83f58c91994540609142d1db69574df65be53f45b3534f/spyrrow-0.10.0-pp312-pypy312_pp80-manylinux2014_s390x.manylinux_2_17_s390x.whl", hash = "sha256:e9edd165d22114d0464e26018bfa868e663d87fb36897c8ad8b6b9220e2cc405", size = 1048865, upload-time = "2026-11-23T15:27:48.347Z" },
+    { url = "https://files.pythonhosted.org/packages/68/da/f9f588c7086a99769b511a7b1f3a73e3ee4134c260967da0f4b736c79957/spyrrow-0.10.0-pp312-pypy312_pp80-musllinux_1_2_aarch64.whl", hash = "sha256:7912f70a8ecfef44188bae9f05ca3836eb73abd470593f3b616ed9f30becf950", size = 1126044, upload-time = "2026-11-23T15:28:43.436Z" },
+    { url = "https://files.pythonhosted.org/packages/74/a1/6b66494354bc0ed43e0ab0c91278b6bca3a3010c3b818cd49fb667c76748/spyrrow-0.10.0-pp312-pypy312_pp80-musllinux_1_2_armv7l.whl", hash = "sha256:8497092841e70647401962924a2f224f1ad48ba2a2b7aa56a5c753662a059062", size = 1224273, upload-time = "2026-11-23T15:28:58.258Z" },
+    { url = "https://files.pythonhosted.org/packages/3b/d8/cdae3db66dec06098b2e578235464b3d16c9f220886dac26501846060bd2/spyrrow-0.10.0-pp312-pypy312_pp80-musllinux_1_2_i686.whl", hash = "sha256:dca7e218b8fa209a4a172f61753cf9b6192255b6ac84bae04334571a8745a8ec", size = 1240180, upload-time = "2026-11-23T15:29:13.97Z" },
+    { url = "https://files.pythonhosted.org/packages/b9/62/89d6a8dab553cc683db79b0e20a74b304b14afe3302ad94c1dca5ffc0aa0/spyrrow-0.10.0-pp312-pypy312_pp80-musllinux_1_2_x86_64.whl", hash = "sha256:ef9fa0afff3af4d53e0c2dacb3da169cd26034f324215cc86904c18023488626", size = 1184960, upload-time = "2026-11-23T15:29:29.473Z" },
 ]
 
 [[package]]

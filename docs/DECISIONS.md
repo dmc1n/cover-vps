@@ -6949,3 +6949,258 @@ arrangements (ADR-115).
   zip_group.py approves as Rens and then Wout.
 - The approvers' digest still announces a cover once when it is sent; it does not mail again
   after the first of the two approvals.
+
+## ADR-184 — The sewn-in label marked on the cut pieces, front right, 5 cm up (11 Dec 2026)
+
+**Context.** Rens, through Rick (11 Dec 2026): "labels die ingestikt moeten worden moeten
+aangegeven worden op de cut pieces, wij zouden die altijd vanaf vooraf gezien in de rechterhoek
+plaatsen 5cm van de grond". The cutting file marked seams, vents, logos and cord exits in pen,
+but not the label, so the workshop placed it by eye. Rick chose the mark: a rectangle of the
+label's size with the word LABEL in it.
+
+**Decision.**
+- `features.sew_label: true` (company default) with `sew_label_width_mm: 50`,
+  `sew_label_height_mm: 25`, `sew_label_above_hem_mm: 50`, `sew_label_from_corner_mm: 50`; the
+  size and the inset are placeholders, **to confirm** with Rens (QUESTIONS).
+- **Where** (`finish/label.py`): on the piece that forms the cover's front, at its right end as
+  seen from the front. The engine's front is -y (`seams.build._side`, the same as the vents'
+  sides and the lap rule). Read off the 3D cover (`panels.npz`, in `finish.vent_walls`): of the
+  pieces standing on the cover's lower end, every station of the bottom edge whose outward
+  facing (over ±5 cm of edge, out told from in by the footprint as for the vents) is within 45
+  degrees of the front (45 included, within rounding: a wing angled back 45 degrees is seen
+  from the front, S25); the rightmost one (+x) is the front's right end. The bottom edge on the
+  flat piece is its hem edge at the cover's lower end (edge heights `z_mm`), never a free top
+  edge of kind hem (S25's wing: its sloping top was longer than its bottom). On a box that is the
+  front piece's vertical seam with the right side (rule `seam`); where the edge turns away
+  inside a piece (a rounded corner, a round cover such as a kamado) it is the point 45 degrees
+  right of straight ahead (rule `turn`). One rule for every shape, no fixed angle to keep.
+- **Height**: the label's bottom 5 cm above the hem line, the net outline's hem edge, which is
+  the cover's finished lower edge (the hem allowance with its cord channel is folded under it),
+  measured along the fabric as `features.vent_above_hem_mm` is. **Inset**: its outer side 5 cm
+  along the bottom edge from that seam or turn.
+- **Right, not mirrored**: a flat piece may come out mirrored (`vents3d`'s `swapped`). The flat
+  bottom edge is matched to the 3D one by the pieces at its two ends (as `_off_corners`); where
+  both ends meet the same piece or none (a round cover in one piece) by the piece flattened again
+  (`_flat_ends`, extended to that case). Without a 3D cover (a bare pattern) the piece named
+  `skirt-front` and the flat convention (bottom edge left to right seen from outside).
+- **Clear of**: the vent openings and the hood sewn a seam allowance round them (twice the
+  allowance kept), an open side's zipper edges (zipper allowance + seam allowance), the seam
+  allowances (inside the net outline by one allowance, as `_fits` for vents) and every PEN line
+  and text already on the piece (cord exits, seam labels, middle cord). It is placed after all
+  other marks; on a clash it moves along the bottom edge in 1 cm steps, nearest first (towards
+  the corner down to one seam allowance, or further in), and the export warns "sew-in label …
+  moved"; no free place: the warning "no room for the sew-in label", no mark, and the audit
+  fails.
+- **PEN layer**: a closed polyline and the text LABEL centred in it through `finish.centred`
+  and the same `SheetWriter.pen_text` as every other pen text (TEXT entity or strokes,
+  `export.text_mode`), height fitted to 80 % of the width (8.6 mm for 50 mm).
+- **finished.json format 3**: the piece's `label_mm`, and the cover's `sew_label` (piece, id,
+  `label_mm` with the outer bottom corner first, size, above hem, from corner, rule, found by);
+  `cover export` adds its 3D place (`label.label_3d`: corners, centre, normal out of the cover,
+  bottom z, the cover's lower edge), carried through the flat triangles as the vents are, so a
+  3D view can show it later (not built now).
+- **Cutting list**: one line under the fabric: "Sewn-in label (5 × 2.5 cm): on P2 skirt-front,
+  at the right end seen from the front, 5 cm in from the seam, 5 cm above the hem". **Check
+  list**: two rows in "The cover" (group `Label`: bottom above the hem, right side to the seam),
+  also in the Desk's Measured form.
+- **Audit** (ADR-055): check "sew-in label" (`audit.label_checks`): with `features.sew_label`
+  on, finished.json must carry it, the label's size, inside its piece clear of the seams, off
+  the vents; on the 3D cover facing the front (within 45 degrees), in the right half seen from
+  the front, its bottom 5 cm above the cover's lower edge within twice `tolerance.cover_mm`.
+  AI lesson in config/ai_lessons.json.
+
+**Live covers when this is released.** Every cover's cut.dxf changes on export (PEN only: one
+rectangle and one text on one piece; CUT lines and sizes stay), so its Desk fingerprint
+(ADR-120) no longer matches and an approved cover returns to waiting after a re-export. Until a
+cover is exported again its finished.json has no `sew_label` and the nightly check (ADR-160)
+fails "sew-in label" on it (one question per day for the group, not one per cover). The
+regression check's numbers (ADR-161) do not include pen marks, so they do not move. Suggested
+rollout, for Rick to decide (not done here): (1) Rens confirms the size and the 5 cm inset on a
+sewn sample (one cover cut from staging); (2) release with `features.sew_label` on; (3) re-export
+the covers in batches in staging first (`scripts/label_sweep.py`), look at the pictures, then live
+by batch, the Desk re-approving with the Cutting file view's "pen-only" diff (ADR-147: purple),
+orders and the Desk's most used covers first; (4) or, to avoid a wave of re-approvals, set
+`features.sew_label: false` in defaults until the live re-export is planned, and on per cover.
+
+**Sweep** (staging, `scripts/label_sweep.py out/sew-label`; staged copies of three barbecues,
+five drawing covers and four procedural shapes; pictures out/sew-label/<id>.png and
+overview.png, numbers in results.json): every label on the front's right end, 5 cm above the
+lower edge in 3D, the audit passing. Boxes, chair, table, L lounge, D6, S29: the front piece,
+5 cm from its right seam. S21: the front piece, whose ends lie 43 cm in from the cover's side
+pieces angled back more than 45 degrees. S25: its right wing angled back 45 degrees (two bugs
+found here and fixed: the label stood under the wing's free top edge; and the audit rounding).
+C27 (rounded arm ends): rule "turn", 45 degrees round the rounding, 28 cm from the cover's
+side. Kamado Joe on a cart (a faceted round cover): the front-right facet, moved to 3 cm from
+its seam clear of a vent; Monolith and The Bastard: the front-right facet, 5 cm. A staged L
+with 7,846 pieces (a broken shape) was left out.
+
+**Not chosen**: a separate label piece or notch (rule 7: nothing cut but outlines and
+openings); a fixed angle for round covers (the 45-degree front quadrant bound already gives one);
+lifting the label above a clash (it moves sideways along the bottom edge only, so it stays 5 cm
+from the ground); the 3D layer in the viewer (data ready in finished.json; not trivial).
+
+**Tests.** engine/tests/test_sew_label.py: on a box (front piece, right end, 5 cm in and up, a
+closed PEN rectangle with LABEL inside, finished.json), a mirrored flat piece, clear of a vent
+and of a CORD mark (moved, said), no room (warning, no mark), without 3D (by name), the switch, a
+round cover (45 degrees right, flattened again), the audit (missing label fails, left half, not
+the front); on a built box with legs (slow): cut.dxf's TEXT LABEL on the PEN layer, the 3D place
+5 cm from the front piece's right end and 5 cm above the lower edge, the audit passes; an open
+front keeps the label off its zipper edges.
+
+## ADR-185 — The vent hood is cut tapered, as on the T1 drawing (11 Dec 2026)
+
+**Context.** Rens (and Kevin) via Rick, 11 Dec 2026: "De vents lijken nog niet tapered te zijn op
+de cut patterns." Their reference is S2DIO's drawing FURNITURE COVER T1 (drawn by Wahab, 2 Dec
+2026, a redraw of our drawing-t1 r1bd115 cut pattern), page 5 "CUTTING PATTERN SIDE", 1:10.
+Measured from the PDF's vectors (3.528 mm/pt): P7 VENT (x6) is a tapered piece, its open lower
+edge 270 mm wide, a straight 270 x 30 mm strip there with LOGO in it, then the sides taper over
+220 mm to a 250 mm top edge, symmetric, 250 mm high in all. Owner, 11 Dec 2026: the T1 drawing
+is used ONLY for the air vent (the P7 hood's shape and its LOGO strip); its panels, hem, sling,
+openings and other sizes are not compared or taken over, and no conclusion about cut or sewn
+sizes is drawn from them. Our hood was a 280 x 315 mm rectangle (w + 2a by
+h + `vent_hood_depth_mm` 80 + a), logo frame 120 x 40 mm 35 mm above the open edge (ADR-146).
+
+**Decision.**
+- `finish.hood_outline` cuts the hood as the drawing: six corners, counter-clockwise from the
+  open lower edge, a strip of `features.vent_hood_bottom_width_mm` (270) by
+  `features.vent_hood_strip_mm` (30), the sides straight to a centred top edge of
+  `features.vent_hood_top_width_mm` (250). Its height is the opening's (`features.vent_height_mm`)
+  plus `features.vent_hood_over_opening_mm` (30): 250 for the standard 220 opening. They are
+  read as CUT sizes, seam allowance included (a cutting pattern's piece outline); an
+  assumption, every one marked "to confirm" (question for Rens below). The membrane is
+  unchanged.
+  `vent_hood_depth_mm` is retired (no model or preset set it).
+- A cover with lower vents (a model's lower `vent_height_mm`, down to `vent_min_height_mm` 100)
+  gets a shorter taper (100 + 30 = 130 high), the widths and the strip kept. An opening lowered
+  on one low piece (`_vent_at`, whole cm) keeps the cover's one hood, as the owner set on 1 Oct
+  2026 ("same insert, hood and membrane"); `logo_on_cover` shares the hood's length out over that
+  opening's ring as before. Chosen over a hood per opening height because the counts everywhere
+  (Desk, costing, learned checks, drawing route) read one `vent-hood` piece per cover.
+- PEN marks on the trapezoid: the stitch line a seam allowance inside both sides (the strip's
+  straight part and the slant, mitred where they meet) and the top, open at the bottom
+  (`_inset_open`); a line across the strip's top edge; TOP: SEW TO COVER, the UP arrow and the
+  piece name as before; OPEN EDGE, INSERT just above the strip.
+- The logo frame lies centred in the strip (the drawing writes LOGO there): 120 x 20 mm
+  (`vent_logo_height_mm` 40 -> 20, to confirm), never taller than the strip;
+  `vent_logo_above_edge_mm` is retired (the frame is centred in the strip). `logo_on_cover`
+  (finished.json `logos_mm`, vents.json format 3) uses the same frame and hood height, so the 3D
+  view places it in the ring's lower part (on drawing-t1 its 3D corners 223-245 mm under the
+  hood's stitch line, 40-62 mm above the ground).
+  vents.json's `hood.seam_mm` is now as wide as the hood's top edge (250).
+- ADR-055: an AI lesson (config/ai_lessons.json), the audit check **vent hood** (finished.json's
+  hood outline equals `hood_outline` for the cover's parameters within 1 mm; a rectangle from
+  before this ADR fails "export again"), tests, this line. Swept: every cover fails the check
+  until exported again (the rollout below).
+
+**Measured in staging** (out/tapered, before = main 6a55ac9, identical to live; after = this
+branch; `cover export --force` on copies guarded by `guard_staging_output`): drawing-t1,
+drawing-s46, blocchi-2seater-moon-right, bbq-bge-large-nest, arr-portofino-2-c,
+suns-2-seater-aspen. In each cut.dxf only the vent-hood pieces changed size (280 x 315 ->
+270 x 250); every panel and the membrane are unchanged in finished.json except the panels'
+`logos_mm` (the cutting-file view showed two or three "pen" rows per cover where loose
+seam-label texts were re-assigned after the nest moved: not a change in the pieces). Hood
+fabric per vent 0.088 -> 0.065 m²; roll length the same or 3.5-30 cm shorter (T1 17.90 ->
+17.60 m). Audit after: vent hood and vent logo pass on all six. Picture for Rick:
+out/tapered/t1-hood-before-after.png (drawing crop, before, after).
+
+**Rollout (proposed, not done).** Changing cut.dxf moves every already approved cover back to
+"waiting" at the Desk on its next export (ADR-120 fingerprints), and every approved cover's
+regression reference (ADR-161) shows the hood change until a person accepts it. Proposal: (1)
+Rens confirms cut vs sewn sizes and the 120 x 20 logo; (2) release; (3) `cover batch --steps
+export` over all covers in staging first, `scripts/regression_check.py --all` expecting only
+the vent-hood rows to move, then live in one batch; (4) one Desk round for re-approval, the
+cut-file view's "older revision beside it" showing a size change on P(n) VENT-HOOD only; accept
+the regression references with `--accept ... --why "ADR-185 tapered hood"`; covers already cut
+or in production keep their approved DXF until re-approved.
+
+**Open (to confirm with Rens).** Are 270 / 250 / 250 / 30 cut sizes (our reading) or sewn sizes?
+Read as cut, the sewn top edge (250 - 2 x 15) is 220 mm, narrower than the 250 mm opening and
+the 280 mm PEN ring it is sewn to: either the hood is eased onto the ring, or the sizes are
+sewn and the cut hood is 300 / 280 / 265. Is the 30 mm strip folded (an insert channel) or flat
+with the logo printed on it? The logo's size in the strip (assumed 120 x 20).
+
+**Tests.** engine/tests/test_finish.py (the drawing's outline and area, the stitch line a seam
+allowance inside, the strip line, the logo in the strip; the widths, strip and height from the
+parameters; a low cover's shorter taper and a held logo; an opening lowered on a low piece
+keeping the hood; the audit's vent hood check failing a rectangle); test_cutview.py (a logo
+change is pen-only).
+
+## ADR-186 — The workshop's allowances: 3 cm seams, 9 cm hem; the vent hood in sewn sizes (17 Dec 2026)
+
+**Context.** Rick uploaded ten bills of material by Wahab (15 Dec 2026): FURNITURE COVER D5, D7,
+S3, S43 and S45, each for a 120 and a 150 cm roll (the same pieces, only the metres differ;
+"after nesting with our software in Indonesia"). Against our cut (finished.json `net_mm` and
+`size_mm`) every sewn edge carries 3 cm, not our 1.5, and a skirt is cut 12 cm over its sewn
+height (3 cm seam + 9 cm hem), not our 6.5 (1.5 + 5); both of ours were "to confirm". The BOM
+cuts "Air Vents" 33 x 31 cm (x the vent count), "Varca" (the membrane) 31 x 28 and a 27 x 2.5 cm
+acrylic insert: the T1 drawing's hood (270 / 250 / 250, ADR-185) in SEWN sizes plus 3 cm all
+round, and our membrane formula (opening + 2 x allowance) gives the BOM's 31 x 28 exactly. Owner,
+17 Dec 2026: "ja" to 3 cm and 9 cm being the workshop's sizes; the 150 cm roll stays (the 120
+BOMs were a comparison only).
+
+**Decision.**
+- `stitching.allowance_mm` 15 -> 30, `hem.allowance_mm` 50 -> 90, company defaults.
+- The hood's `features.vent_hood_*` are sewn sizes: `hood_outline` grows the sewn trapezoid by
+  `stitching.allowance_mm` all round (each side moved out, the corners where they meet);
+  `hood_size` is its cut bounding box (33 x 31 cm). The stitch line (the cut moved the
+  allowance in) is the sewn outline; the strip line, OPEN EDGE text and logo frame lie in the
+  sewn strip, an allowance up the cut; `logo_on_cover` shares the sewn hood's length (cut
+  height - 2 allowances) over the ring. Answers ADR-185's open question 1 (sewn) and 2 (the
+  strip's open edge holds the acrylic insert); the logo's size stays to confirm.
+
+**Measured in staging** (out/allowances: copies of the five covers, `cover export --force`):
+D7 and S3 every piece equal to the BOM to the mm; D5, S45, S43 within 2 cm (the slanted and
+round pieces' bounding boxes); hood 33 x 31 and membrane 31 x 28 on all. Our nest at 147 cm
+usable (nest.width_mm, ADR-168): D5 8.56 m (BOM 8.70), S3 10.22 (8.53), D7 5.60 (4.71), S45
+3.21 (3.02), S43 8.62 (9.07). D7's top (96) and a skirt (52) lie side by side only on the full
+150 cm; S3's 8.53 cannot hold its two 106 x 102 sides beside 271 cm pieces on 150 cm (its 120 cm
+figure, 10.69, is the row layout): both are questions for Wahab, not changes.
+
+**Rollout.** As ADR-185 (released with it): every cover's cut.dxf changes, so every approved
+cover goes back to the Desk for Rens and Wout once; re-export in staging, regression check, then
+live. Sew-in labels next to a zipper or a vent moved a few cm more with the wider allowance
+(warning notes, ADR-184).
+
+**Tests.** test_finish.py (the T1 hood with the workshop's allowance: 33 x 31 cut, the sewn
+trapezoid inside, membrane 31 x 28; parameters and a low vent), test_connect.py (pinned export
+hashes), test_quote.py (the float-edge case kept at its 15 mm).
+
+## ADR-187 — Sparrow nests the fabric on the roll, and writes the marker (17 Dec 2026)
+
+**Context.** Wahab's BOMs (ADR-186) give each cover's metres "after nesting with our software
+in Indonesia"; our true-shape estimate (ADR-166: a 1 cm raster, 15 degree turns, a greedy rule)
+was 0.1-1.5 m off them. Owner, 17 Dec 2026: "onze interne nesting tool moet beter kunnen", look
+for a ready-made solution; then "ja doe maar" to building it in. Found: Sparrow (Gardeyn,
+Vanden Berghe, Wauters, KU Leuven, 2025, arXiv 2509.13329; MIT), the state of the art for 2D
+irregular strip packing, with a Python wrapper, spyrrow (MIT, PyPI). Alternatives: Deepnest /
+SVGnest (desktop, sheet cutting, dated), hosted APIs (SmartCut, Alma Powernest: paid, our
+patterns leave the server), textile CAD (Optitex, Lectra: commercial).
+
+**Decision.**
+- `nest.engine: sparrow` (default; `raster` keeps ADR-166's rule). spyrrow==0.10.0 in the
+  engine's dependencies. One thread, seed 1 and an evaluation budget (`nest.evaluations`
+  6,000,000, about 15 s a cover; `nest.seconds` 120 a limit): the same nest on every run and
+  machine, as the cache key (ADR-166) promises. `nest.angle_step_deg` 0: any turn (the fabric
+  has no direction); the raster rule then turns in 15 degree steps.
+- The raster rule runs beside it and the shorter wins: Sparrow can keep two near-equal panels
+  of just under half the roll's width end to end (1468 mm where side by side is 1000), which
+  the rule's narrowest turn finds. A piece wider than the roll in every turn: raster only, as
+  before (it warns). The result records `engine` (and `sparrow_mm` when the rule won).
+- The marker: a Sparrow nest keeps each copy's place (`placed`: name, rotation, x, y over its
+  finished.json `cut_mm`) and writes <key>.svg and <key>.dxf beside its result in
+  <data>/nest-cache (DXF: CUT the outlines, ROLL the roll's edges, PEN the names; mm, x along
+  the roll). `FORMAT` 2: every cover is nested again on the first run.
+- Unchanged: the costing reads `length_mm` only when the price set's `cost.fabric_nested` is on
+  (ADR-166); nest_fill.py (housekeeping, 4 workers, niced) fills the cache. The marker is not yet
+  in the studio (a download beside cut.dxf, gated as it, is the next step).
+
+**Measured** (the five BOM covers with ADR-186's allowances, out/allowances; metres at 147 cm):
+D5 7.77 (raster 8.56, Wahab 8.70), S3 10.17 (10.22, 8.53), D7 5.48 (5.60, 4.71; 4.51 on the full
+150 cm), S45 2.87 (3.21, 3.02), S43 7.38 (8.62, 9.07). No overlap, every piece inside the roll
+(checked on the placements). 18-33 s a cover with the raster rule beside it: the first full run
+of about 460 covers is near 50 minutes on 4 workers.
+
+**Tests.** engine/tests/test_nest.py: side by side (the raster rule winning, Sparrow's
+`sparrow_mm` kept), a quarter-disc pair shorter than end to end, the same nest twice, a piece
+too wide for the roll falling back, the marker's pieces inside the roll without overlap and its
+DXF's CUT outlines; the cache and costing tests as before.

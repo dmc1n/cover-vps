@@ -19,7 +19,7 @@ export interface MeasuredRow {
   diff_mm: number;
 }
 
-const GROUPS = ["Overall", "Skirt", "Air vents", "Pieces", "Seams"];
+const GROUPS = ["Overall", "Skirt", "Air vents", "Label", "Pieces", "Seams"];
 const cm = (mm: number) => (mm / 10).toFixed(1);
 
 /** The check list as a form: one cm field per point. `onChange` gets the filled values in mm. */
