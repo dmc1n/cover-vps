@@ -885,6 +885,117 @@ function B2BTerms() {
   );
 }
 
+/** The company settings the owner changes himself (ADR-188): today the vent logo's frame,
+ * kept in <data>/company-parameters.yaml, used by every cover on its next export. */
+interface CompanyRow {
+  key: string;
+  default: number;
+  value: number | null;
+  comment: string;
+  min: number;
+  max: number;
+}
+const COMPANY_LABELS: Record<string, [string, string]> = {
+  "features.vent_logo_width_mm": [
+    "Logo width",
+    "Along the vent hood's open lower edge, centred in its strip.",
+  ],
+  "features.vent_logo_height_mm": [
+    "Logo height",
+    "Upright in the hood's strip; never taller than the strip.",
+  ],
+};
+
+function CompanySettings() {
+  const [rows, setRows] = useState<CompanyRow[] | null>(null);
+  const [f, setF] = useState<Record<string, number | null>>({});
+  const [msg, setMsg] = useState("");
+  const load = (d: { settings: CompanyRow[] }) => {
+    setRows(d.settings);
+    setF(Object.fromEntries(d.settings.map((r) => [r.key, r.value])));
+  };
+  useEffect(() => {
+    fetch("/api/admin/company-parameters")
+      .then((r) => r.json())
+      .then(load)
+      .catch((e) => setMsg(String(e)));
+  }, []);
+  const saved = useMemo(
+    () => Object.fromEntries((rows ?? []).map((r) => [r.key, r.value])),
+    [rows],
+  );
+  const dirty = JSON.stringify(f) !== JSON.stringify(saved);
+  useUnsaved("company-parameters", dirty);
+  if (!rows) return <p className="muted">{msg || "Loading…"}</p>;
+  return (
+    <form
+      className="set-form"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setMsg("");
+        try {
+          const r = await fetch("/api/admin/company-parameters", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(f),
+          });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.detail ?? r.statusText);
+          load(d);
+          setMsg(
+            "Saved. Covers use it on their next export; a cover exported again goes back to the Desk.",
+          );
+        } catch (err) {
+          setMsg(String(err));
+        }
+      }}
+    >
+      <section className="set-group">
+        {rows.map((r) => {
+          const [label, help] = COMPANY_LABELS[r.key] ?? [r.key, ""];
+          const v = f[r.key];
+          return (
+            <Row
+              key={r.key}
+              label={label}
+              keyName={r.key}
+              help={`${help} ${r.min}–${r.max} mm. Empty: the default.`}
+              chip={<Source value={v} dflt={r.default} fallback={r.default} />}
+            >
+              <span className="with-unit">
+                <input
+                  type="number"
+                  min={r.min}
+                  max={r.max}
+                  placeholder={String(r.default)}
+                  value={v === null || v === undefined ? "" : String(v)}
+                  onChange={(e) =>
+                    setF({
+                      ...f,
+                      [r.key]:
+                        e.target.value === "" ? null : Number(e.target.value),
+                    })
+                  }
+                />
+                <span className="muted">mm</span>
+              </span>
+            </Row>
+          );
+        })}
+      </section>
+      <div className="set-save">
+        <button className="primary" disabled={!dirty}>
+          Save
+        </button>
+        <button type="button" disabled={!dirty} onClick={() => setF(saved)}>
+          Undo changes
+        </button>
+        {msg && <span className="muted">{msg}</span>}
+      </div>
+    </form>
+  );
+}
+
 /** Who gets which mail, in one list; the addresses stay where the server reads them. */
 function Recipients({ specs }: { specs: ParamSpec[] | null }) {
   const [alert, setAlert] = useState<string | null>(null);
@@ -1235,6 +1346,24 @@ function AdminTab({ tab }: { tab: string }) {
       {tab === "defaults" && (
         <Defaults specs={specs} groups={["desk", "questions", "products"]} />
       )}
+      {tab === "defaults" && (
+        <Heading
+          level={2}
+          className="set-h2"
+          id="vent-logo"
+          icon="covers"
+          info={
+            <>
+              The logo frame on every vent hood, for all covers. You change
+              these yourself; a cover's own value (its <i>Adjust</i> tab) still
+              wins. Covers use it on their next export.
+            </>
+          }
+        >
+          Vent logo
+        </Heading>
+      )}
+      {tab === "defaults" && <CompanySettings />}
       {tab === "defaults" && (
         <Heading
           level={2}

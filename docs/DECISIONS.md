@@ -7204,3 +7204,26 @@ of about 460 covers is near 50 minutes on 4 workers.
 `sparrow_mm` kept), a quarter-disc pair shorter than end to end, the same nest twice, a piece
 too wide for the roll falling back, the marker's pieces inside the roll without overlap and its
 DXF's CUT outlines; the cache and costing tests as before.
+
+## ADR-188 — The owner sets the vent logo's size himself, for all covers (17 Dec 2026)
+
+**Context.** Owner, 17 Dec 2026, releasing v2.24.0 with the assumed logo (120 x 20 mm, ADR-185):
+"we moeten het logo aan kunnen passen in de backend", the frame's size, company-wide. The
+company defaults were read-only in Settings (ADR-122: "the developer changes them"); a cover's
+own value was already on its Adjust tab.
+
+**Decision.**
+- `coverengine.params.company`: <data>/company-parameters.yaml holds the settings the owner
+  changes himself, only the keys in `EDITABLE` (today `features.vent_logo_width_mm`, 10 mm to
+  the hood's bottom width, and `features.vent_logo_height_mm`, 5 mm to the hood's strip). A
+  layer between the defaults and the family preset in `resolve_model`: learned rules (ADR-082)
+  and a cover's own value still win. Read only with COVER_DATA_DIR set, as the learned rules.
+  Every change is a line in <data>/company-parameters.log and the audit log.
+- GET/PUT /api/admin/company-parameters (admin only; a number within the limits, or null for
+  the default; any other key a 400). Settings -> Rules & defaults: "Vent logo", two fields above
+  the read-only cover defaults.
+- A change applies on a cover's next export (the step cache sees the parameter); its cut.dxf
+  then changes and it goes back to the Desk (ADR-120), as any change to the cut.
+
+**Tests.** apps/api/tests/test_company_parameters.py: set and clear; only an admin, only the
+listed keys, within limits; a cover uses it under its own value, and not without COVER_DATA_DIR.

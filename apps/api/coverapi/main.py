@@ -326,6 +326,47 @@ def create_app(
         except (ParamError, KeyError) as exc:
             raise HTTPException(400, str(exc)) from None
 
+    # ---- the company settings the owner changes himself (ADR-188) ------------------------------
+    @app.get("/api/admin/company-parameters")
+    def company_parameters(request: Request) -> dict[str, Any]:
+        from coverengine.params import Registry, company
+
+        require(request, "admin")
+        reg = Registry.load(None)
+        params = reg.resolve()
+        own = company.values(store.root)
+        rows = []
+        for key, (least, most) in company.EDITABLE.items():
+            spec = reg.specs[key]
+            rows.append({
+                "key": key, "default": spec.default, "value": own.get(key),
+                "comment": spec.comment, "min": least,
+                "max": float(params[most]) if isinstance(most, str) else most,
+            })  # fmt: skip
+        return {"settings": rows}
+
+    @app.put("/api/admin/company-parameters")
+    async def save_company_parameters(request: Request) -> dict[str, Any]:
+        from coverengine.params import Registry, company
+
+        user = require(request, "admin")
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict) or not body:
+            raise HTTPException(400, "company parameters: a JSON object of key: number or null")
+        params = Registry.load(None).resolve()
+        for key, value in body.items():
+            why = company.check(str(key), value, params) if value is not None else (
+                None if key in company.EDITABLE else f"{key} is not a setting the studio may change"
+            )  # fmt: skip
+            if why:
+                raise HTTPException(400, why)
+        company.write(store.root, dict(body), user.name)
+        auth.log(user, "company parameters", dict(body))
+        return company_parameters(request)
+
     @app.post("/api/models/{model_id}/run")
     def run(model_id: str, req: RunRequest) -> dict[str, Any]:
         d = model_or_404(model_id)
