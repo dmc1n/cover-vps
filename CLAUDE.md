@@ -41,12 +41,12 @@ This target is ours; if reality differs, change it in docs/DECISIONS.md with the
 Each assumption below is a key in `config/defaults.yaml`; confirming or changing it is a
 one-line edit there.
 
-- Double-stitched seam construction (`stitching.*`): seam type, allowance width (assumed
-  15 mm), allowance on one or both panels, whether cut notches are acceptable for stitching.
+- Double-stitched seam construction (`stitching.*`): seam type, allowance width (30 mm,
+  the workshop's: Wahab's BOMs, owner 17 Dec 2026, ADR-186), allowance on one or both panels, whether cut notches are acceptable for stitching.
 - Weld overlap width (`welding.overlap_mm`), for models set to welded. Assumed 30 mm, carried
   entirely by the upper (outer) panel.
 - Hem construction (`hem.*`, `hull.hem_height_mm`). Assumed a welded hem with a drawcord or
-  elastic channel, 50 mm allowance, hem edge 50 mm above the ground.
+  elastic channel, 90 mm allowance (the workshop's, ADR-186), hem edge 50 mm above the ground.
 - Standard features: drawcord hem, wind straps with buckles, handles: which are standard,
   which optional per model? Air vents are standard (owner, 2026-09-30): 25 x 22 cm (W x H), bottom
   edge 5 cm above the lower end of the cover, one per full metre of hem length, spread evenly,

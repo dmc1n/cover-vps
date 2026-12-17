@@ -169,7 +169,9 @@ construction:                    # how panels are joined; a dropdown per model i
   method: double_stitch          # double_stitch | welded   (double stitching is today's practice)
 
 stitching:                       # used when construction.method is double_stitch
-  allowance_mm: 15               # to confirm; seam allowance for the double-stitched seam
+  allowance_mm: 30               # seam allowance for the double-stitched seam: 3 cm, the workshop's
+                                 # (Wahab's BOMs D5/D7/S3/S43/S45, 15 Dec 2026: every sewn edge 3 cm;
+                                 # owner 17 Dec 2026, ADR-186)
   sides: both                    # both | lap   to confirm: allowance on both panels of a seam, or
                                  # only on the panel that laps over
 
@@ -180,7 +182,9 @@ welding:                         # used when construction.method is welded
 hem:
   type: drawcord_channel         # drawcord_channel | elastic_channel | plain   every cover has a
                                  # drawcord at the bottom to tighten it (owner, 1 Oct 2026)
-  allowance_mm: 50               # to confirm
+  allowance_mm: 90               # below the hem line, the drawcord channel folded in: 9 cm, the
+                                 # workshop's (Wahab's BOMs, 15 Dec 2026: a skirt is cut 12 cm over its
+                                 # height, 3 cm seam + 9 cm hem; owner 17 Dec 2026, ADR-186)
   cord_exits: 2
 
 features:                        # per-cover defaults, overridden per model
@@ -256,15 +260,18 @@ features:                        # per-cover defaults, overridden per model
                                  # 2 Dec 2026, owner 11 Dec 2026, ADR-185: "de vents lijken nog niet
                                  # tapered te zijn"): a straight strip at its open lower edge, then its
                                  # sides taper to the top edge sewn to the cover. Only the drawing's
-                                 # vent is used (owner, 11 Dec 2026). Read as CUT sizes, seam
-                                 # allowance included (to confirm with Rens). Its open lower edge
-  vent_hood_top_width_mm: 250    # its top edge, sewn to the cover over the opening (to confirm, ADR-185)
+                                 # vent is used (owner, 11 Dec 2026). SEWN sizes: the cut adds
+                                 # stitching.allowance_mm all round (Wahab's BOM, 15 Dec 2026: "Air
+                                 # Vents" cut 33 x 31 cm = 27 x 25 + 3 cm each side; owner 17 Dec 2026,
+                                 # ADR-186). This is the open lower edge's width
+  vent_hood_top_width_mm: 250    # its top edge, sewn to the cover over the opening (sewn; to confirm, ADR-185)
   vent_hood_over_opening_mm: 30  # the hood's height is the opening's (vent_height_mm) plus this (T1:
                                  # 250 = 220 + 30; to confirm, ADR-185); a lower opening (a model's
                                  # lower vent_height_mm) a shorter taper, the widths kept. One hood
                                  # per cover: an opening lowered on a low piece keeps it (owner, 1 Oct)
   vent_hood_strip_mm: 30         # the straight strip at the open lower edge, the hood's full bottom
-                                 # width, holding the logo (T1: 270 x 30, "LOGO"; to confirm, ADR-185)
+                                 # width, holding the logo (T1: 270 x 30, "LOGO"); the plastic insert
+                                 # (BOM: acrylic 27 x 2.5 cm) goes into the open edge (ADR-186)
   sew_label: true                # Rens via Rick, 11 Dec 2026 ("labels die ingestikt moeten worden
                                  # moeten aangegeven worden op de cut pieces ... vooraf gezien in de
                                  # rechterhoek, 5cm van de grond"; ADR-184): a rectangle the label's

@@ -107,7 +107,8 @@ def test_two_open_walls_on_a_box_get_zipper_edges_with_the_zipper_allowance() ->
     texts = [t for t, _, _ in left.pen_text]
     assert "REMOVABLE SIDE PANEL" in texts and "ZIP" in texts
     assert f"ZIP {str(p['connect.zipper']).upper()}" in texts
-    assert not fin["warnings"]
+    # only the note that the sewn-in label keeps clear of the zipper and its seam (ADR-184)
+    assert all(w.startswith("sew-in label on skirt-front moved") for w in fin["warnings"])
 
 
 def test_the_openings_in_finished_json() -> None:
@@ -139,10 +140,12 @@ def test_a_piece_that_is_no_wall_does_not_open() -> None:
 # engine version are left out: the hash changes with every key added to config/defaults.yaml.
 # The sewn-in label (ADR-184, a PEN mark and finished.json format 3, added since) is off. The
 # hashes are the ones after ADR-185 (11 Dec 2026): the vent hood is cut tapered, 280 x 315 ->
-# 270 x 250; every other piece is as before (checked piece by piece against main 6a55ac9).
+# 270 x 250; every other piece is as before (checked piece by piece against main 6a55ac9). And
+# after ADR-186 (17 Dec 2026): the workshop's 30 mm seam allowance and 90 mm hem grow every
+# piece, the hood read as sewn sizes (330 x 310 cut).
 BEFORE_HASHES = {
-    "finished": "8201deb8fa9e7395cdd21271ae49015e555ee649f1a3cd641b30e1549bd65be4",
-    "cut.dxf": "d959c1df99dcd12190113397b1e83028ea0b90c6dbd325077d807c6edac1e410",
+    "finished": "13b6b40d11dd42d9501de1a281cbf9abfd9d41f2f61c30a912dc4e4be48db6b8",
+    "cut.dxf": "d70a80f7da39f426566a1c0acd946b44f1429247881272a48840d5bcb6903f7a",
 }
 
 

@@ -7124,3 +7124,43 @@ allowance inside, the strip line, the logo in the strip; the widths, strip and h
 parameters; a low cover's shorter taper and a held logo; an opening lowered on a low piece
 keeping the hood; the audit's vent hood check failing a rectangle); test_cutview.py (a logo
 change is pen-only).
+
+## ADR-186 — The workshop's allowances: 3 cm seams, 9 cm hem; the vent hood in sewn sizes (17 Dec 2026)
+
+**Context.** Rick uploaded ten bills of material by Wahab (15 Dec 2026): FURNITURE COVER D5, D7,
+S3, S43 and S45, each for a 120 and a 150 cm roll (the same pieces, only the metres differ;
+"after nesting with our software in Indonesia"). Against our cut (finished.json `net_mm` and
+`size_mm`) every sewn edge carries 3 cm, not our 1.5, and a skirt is cut 12 cm over its sewn
+height (3 cm seam + 9 cm hem), not our 6.5 (1.5 + 5); both of ours were "to confirm". The BOM
+cuts "Air Vents" 33 x 31 cm (x the vent count), "Varca" (the membrane) 31 x 28 and a 27 x 2.5 cm
+acrylic insert: the T1 drawing's hood (270 / 250 / 250, ADR-185) in SEWN sizes plus 3 cm all
+round, and our membrane formula (opening + 2 x allowance) gives the BOM's 31 x 28 exactly. Owner,
+17 Dec 2026: "ja" to 3 cm and 9 cm being the workshop's sizes; the 150 cm roll stays (the 120
+BOMs were a comparison only).
+
+**Decision.**
+- `stitching.allowance_mm` 15 -> 30, `hem.allowance_mm` 50 -> 90, company defaults.
+- The hood's `features.vent_hood_*` are sewn sizes: `hood_outline` grows the sewn trapezoid by
+  `stitching.allowance_mm` all round (each side moved out, the corners where they meet);
+  `hood_size` is its cut bounding box (33 x 31 cm). The stitch line (the cut moved the
+  allowance in) is the sewn outline; the strip line, OPEN EDGE text and logo frame lie in the
+  sewn strip, an allowance up the cut; `logo_on_cover` shares the sewn hood's length (cut
+  height - 2 allowances) over the ring. Answers ADR-185's open question 1 (sewn) and 2 (the
+  strip's open edge holds the acrylic insert); the logo's size stays to confirm.
+
+**Measured in staging** (out/allowances: copies of the five covers, `cover export --force`):
+D7 and S3 every piece equal to the BOM to the mm; D5, S45, S43 within 2 cm (the slanted and
+round pieces' bounding boxes); hood 33 x 31 and membrane 31 x 28 on all. Our nest at 147 cm
+usable (nest.width_mm, ADR-168): D5 8.56 m (BOM 8.70), S3 10.22 (8.53), D7 5.60 (4.71), S45
+3.21 (3.02), S43 8.62 (9.07). D7's top (96) and a skirt (52) lie side by side only on the full
+150 cm; S3's 8.53 cannot hold its two 106 x 102 sides beside 271 cm pieces on 150 cm (its 120 cm
+figure, 10.69, is the row layout): both are questions for Wahab, not changes.
+
+**Rollout.** As ADR-185 (released with it): every cover's cut.dxf changes, so every approved
+cover goes back to the Desk for Rens and Wout once; re-export in staging, regression check, then
+live. Sew-in labels next to a zipper or a vent moved a few cm more with the wider allowance
+(warning notes, ADR-184).
+
+**Tests.** test_finish.py (the T1 hood with the workshop's allowance: 33 x 31 cut, the sewn
+trapezoid inside, membrane 31 x 28; parameters and a low vent), test_connect.py (pinned export
+hashes), test_quote.py (the float-edge case kept at its 15 mm).

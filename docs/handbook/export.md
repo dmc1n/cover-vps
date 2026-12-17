@@ -19,12 +19,12 @@ writes the pieces as they are cut:
 
 ## The rules (settings in `config/defaults.yaml`)
 
-- **Stitched seams** (today's practice, `construction.method: double_stitch`): 15 mm allowance
-  on both pieces (`stitching.allowance_mm`, `stitching.sides`).
+- **Stitched seams** (today's practice, `construction.method: double_stitch`): 30 mm allowance
+  on both pieces (`stitching.allowance_mm`, `stitching.sides`), the workshop's (ADR-186).
 - **Welded seams** (`construction.method: welded`, per model in `cover.json`): 30 mm overlap on
   the piece that laps over (`welding.overlap_mm`); the other piece gets a pen line where the
   upper piece's edge must land.
-- **Hem:** 50 mm (`hem.allowance_mm`), the fold line on the pen layer; cord exits as pen marks
+- **Hem:** 90 mm (`hem.allowance_mm`, the workshop's, ADR-186), the fold line on the pen layer; cord exits as pen marks
   (`hem.cord_exits`).
 - **Folds instead of seams:** two flat faces of a box cover that meet at a gentle fold (at
   most `seams.fold_join_max_deg`, 15 degrees, such as the gable over a table top) are cut as
@@ -34,7 +34,7 @@ writes the pieces as they are cut:
   least 10 cm from a vertical seam. The opening is cut out of the skirt piece; the hood and the
   membrane are separate pieces in the list. The hood is tapered as on the T1 drawing (ADR-185):
   a 27 x 3 cm straight strip at its open lower edge holding the logo, then its sides taper to a
-  25 cm top edge, 25 cm high in all (`features.vent_hood_*`, cut sizes, to confirm). If the
+  25 cm top edge, 25 cm high in all (`features.vent_hood_*`, sewn sizes: cut 33 x 31 cm with the 3 cm allowance all round, as Wahab's BOM, ADR-186). If the
   skirt is too low for a vent, you get a warning.
 - **Sewn-in label** (Rens, 11 Dec 2026, ADR-184; `features.sew_label_*`): a rectangle the
   label's size, 5 × 2.5 cm, with LABEL in it, on the pen layer of the piece at the cover's

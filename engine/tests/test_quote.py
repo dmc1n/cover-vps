@@ -116,8 +116,11 @@ def test_a_piece_exactly_one_roll_wide_is_laid_along_the_roll() -> None:
     the roll and counted as 148 cm of it (219 cm sold for less than 218 cm). Only the float
     edge is fixed: whether a bigger cover may ever be cheaper is the owner's question #133."""
     g = {"table_height_cm": 40, "chairs": True}
-    a = quote.proposal("round_set", {**g, "table_diameter_cm": 218}, PARAMS)
-    b = quote.proposal("round_set", {**g, "table_diameter_cm": 219}, PARAMS)
+    # the review's case had a 15 mm allowance: 2 x 145.0 + 2 x 1.5 cm is the roll's 148 cm
+    # (the workshop's 30 mm since ADR-186 splits that top in three)
+    params = Registry.load(None).resolve(trial={"stitching.allowance_mm": 15})
+    a = quote.proposal("round_set", {**g, "table_diameter_cm": 218}, params)
+    b = quote.proposal("round_set", {**g, "table_diameter_cm": 219}, params)
     assert b["roll_m"] >= a["roll_m"]
     assert b["price"]["sale_eur"] >= a["price"]["sale_eur"]
     # the top's strips lie along the roll: the roll is at least as long as each strip

@@ -657,7 +657,11 @@ def test_the_logo_on_the_cover_is_the_frame_the_hood_carries_in_the_cutting_file
     # the hood's sides sewn down the ring: its length shares out over the ring's height
     seam_y = rect[:, 1].max() + a
     ring = np.ptp(rect[:, 1]) + 2 * a
-    assert seam_y - on_cover[:, 1] == pytest.approx(((hh - a) - hood.logo[:, 1]) * ring / (hh - a))
+    # (the sewn hood: from its top stitch line, an allowance under the cut's top, to its folded
+    # open edge, an allowance over the cut's bottom; ADR-186)
+    assert seam_y - on_cover[:, 1] == pytest.approx(
+        ((hh - a) - hood.logo[:, 1]) * ring / (hh - 2 * a)
+    )
     # owner, 16 Oct 2026 (T1): along the vent's bottom; in the hood's strip at its open lower
     # edge (ADR-185), which reaches the ring's bottom a seam allowance under the opening
     assert rect[:, 1].min() - a < on_cover[:, 1].min() < on_cover[:, 1].max() < rect[:, 1].mean()
@@ -694,7 +698,9 @@ def test_the_vent_logo_sits_along_the_hoods_open_lower_edge_upright() -> None:
     frame = hood.logo
     assert frame is not None
     strip = float(p["features.vent_hood_strip_mm"])
-    assert frame[:4, 1].mean() == pytest.approx(strip / 2)  # centred in the logo strip
+    a = float(p["stitching.allowance_mm"])
+    # centred in the sewn logo strip, which lies the allowance up the cut (ADR-186)
+    assert frame[:4, 1].mean() == pytest.approx(a + strip / 2)
     assert frame[:4].mean(axis=0) == pytest.approx([hw / 2, frame[:4, 1].mean()])
     assert np.ptp(frame[:, 0]) > np.ptp(frame[:, 1])
     texts = {t: (at, h) for t, at, h in hood.pen_text}
@@ -728,46 +734,66 @@ def test_the_vent_logo_sits_along_the_hoods_open_lower_edge_upright() -> None:
     assert not ok
 
 
+def _sewn(cut: Any, a: float) -> Any:
+    """The sewn piece inside a cut outline: the outline moved the allowance inward, mitred."""
+    return shapely.Polygon(cut).buffer(-a, join_style="mitre")
+
+
+def _trapezoid(bottom: float, top: float, height: float, strip: float, a: float) -> Any:
+    """The sewn hood as the T1 drawing draws it, placed the allowance inside its cut."""
+    width = max(bottom, top)
+    lo, hi = (width - bottom) / 2, (width - top) / 2
+    pts = np.array([[lo, 0], [width - lo, 0], [width - lo, strip], [width - hi, height],
+                    [hi, height], [lo, strip]], dtype=float) + a  # fmt: skip
+    return shapely.Polygon(pts)
+
+
 def test_the_vent_hood_is_tapered_as_on_the_t1_drawing() -> None:
     """Rens/Kevin via the owner, 11 Dec 2026: "de vents lijken nog niet tapered te zijn op de
     cut patterns" (ADR-185). Wahab's T1 drawing (2 Dec 2026, page 5, P7 VENT): a 270 x 30 mm
     straight strip at the open lower edge with LOGO in it, then the sides taper over 220 mm to
-    a 250 mm top edge; 250 mm high in all, symmetric. Only the drawing's vent is used (owner,
-    11 Dec 2026); our membrane stays as it was. The stitch line runs a seam allowance inside the
-    top and both sides (the strip's straight part and the slant), open at the bottom; the
-    strip's top edge is a pen line across; the logo frame lies inside the strip, centred."""
+    a 250 mm top edge; 250 mm high in all, symmetric. Those are SEWN sizes (ADR-186): Wahab's
+    BOM (15 Dec 2026) cuts the hood 33 x 31 cm and the membrane ("Varca") 31 x 28 cm with the
+    workshop's 3 cm seam allowance. The stitch line runs a seam allowance inside the top and both
+    sides (the sewn outline), open at the bottom; the strip's top edge is a pen line across; the
+    logo frame lies inside the strip, centred."""
     from coverengine.audit import logo_on_long_bottom_side
     from coverengine.finish.finish import hood_dims, hood_outline, hood_size
 
     d = doc(square("skirt-front", 1200, ["hem", "seam", "seam", "seam"], [False] * 4))
     d["panels"][0]["outline_mm"] = [[0, 0], [1200, 0], [1200, 870], [0, 870]]
-    p = params()
+    p = params(**{"stitching.allowance_mm": 30})  # the workshop's (ADR-186)
+    a = 30.0
     assert hood_dims(p) == (270, 250, 250, 30)
-    assert hood_size(p) == (270, 250)
+    assert hood_size(p) == (330, 310)  # the BOM's "Air Vents" 33 x 31 cm
     pieces, _ = finish(d, p)
     hood = next(pc for pc in pieces if pc.name == "vent-hood")
-    want = [[0, 0], [270, 0], [270, 30], [260, 250], [10, 250], [0, 30]]
-    assert hood.cut == pytest.approx(np.array(want, dtype=float))
     assert hood_outline(p) == pytest.approx(hood.cut)
+    assert len(hood.cut) == 6
+    assert hood.cut[0] == pytest.approx([0, 0]) and hood.cut[1] == pytest.approx([330, 0])
+    assert np.ptp(hood.cut, axis=0) == pytest.approx([330, 310])
     poly = shapely.Polygon(hood.cut)
     assert poly.is_valid and poly.exterior.is_ccw
-    assert poly.area == pytest.approx(270 * 30 + (270 + 250) / 2 * 220)
+    # the sewn hood inside it is the drawing's trapezoid
+    sewn = _trapezoid(270, 250, 250, 30, a)
+    assert sewn.area == pytest.approx(270 * 30 + (270 + 250) / 2 * 220)
+    assert _sewn(hood.cut, a).symmetric_difference(sewn).area < 1.0
     membrane = next(pc for pc in pieces if pc.name == "vent-membrane")
-    assert np.ptp(membrane.cut, axis=0) == pytest.approx([280, 250])
-    a = float(p["stitching.allowance_mm"])
+    assert np.ptp(membrane.cut, axis=0) == pytest.approx([310, 280])  # the BOM's Varca 31 x 28
     stitch = hood.pen_lines[0]
-    assert stitch[0] == pytest.approx([a, 0]) and stitch[-1] == pytest.approx([270 - a, 0])
-    assert stitch[:, 1].max() == pytest.approx(250 - a)
+    assert stitch[0] == pytest.approx([a, 0]) and stitch[-1] == pytest.approx([330 - a, 0])
+    assert stitch[:, 1].max() == pytest.approx(310 - a)
     # every point of the stitch line (but its open ends) a seam allowance inside the outline
     inner = [poly.exterior.distance(shapely.Point(q)) for q in stitch[1:-1]]
     assert inner == pytest.approx([a] * len(inner), abs=0.01)
-    strip_line = [ln for ln in hood.pen_lines if len(ln) == 2 and ln[0][1] == ln[1][1] == 30]
-    assert strip_line and strip_line[0] == pytest.approx(np.array([[0, 30], [270, 30]]))
+    y = a + 30
+    strip_line = [ln for ln in hood.pen_lines if len(ln) == 2 and ln[0][1] == ln[1][1] == y]
+    assert strip_line and strip_line[0] == pytest.approx(np.array([[0, y], [330, y]]))
     frame = hood.logo
     assert frame is not None
-    assert frame[:, 1].min() > 0 and frame[:, 1].max() < 30
-    assert frame[:, 0].min() > 0 and frame[:, 0].max() < 270
-    assert frame[:4].mean(axis=0) == pytest.approx([135, 15])
+    assert frame[:, 1].min() > a and frame[:, 1].max() < y
+    assert frame[:, 0].min() > a and frame[:, 0].max() < 330 - a
+    assert frame[:4].mean(axis=0) == pytest.approx([165, a + 15])
     fin = finished_set(d, pieces, [], p)
     entry = next(pc for pc in fin["pieces"] if pc["name"] == "vent-hood")
     ok, why = logo_on_long_bottom_side(entry)
@@ -788,18 +814,21 @@ def test_the_hood_follows_its_parameters_and_a_low_vent() -> None:
     pieces, _ = finish(doc(square("skirt-front", 1200, ["hem", "seam", "seam", "seam"],
                                   [False] * 4)), p)  # fmt: skip
     hood = next(pc for pc in pieces if pc.name == "vent-hood")
-    assert hood.cut == pytest.approx(np.array(
-        [[0, 0], [300, 0], [300, 40], [270, 270], [30, 270], [0, 40]], dtype=float))  # fmt: skip
+    a = float(p["stitching.allowance_mm"])
+    assert np.ptp(hood.cut, axis=0) == pytest.approx([300 + 2 * a, 270 + 2 * a])
+    assert _sewn(hood.cut, a).symmetric_difference(_trapezoid(300, 240, 270, 40, a)).area < 1.0
     low_h = float(params()["features.vent_min_height_mm"])
     low = params(**{"features.vent_height_mm": low_h, "features.vent_logo_height_mm": 45})
     bottom, top, height, strip = hood_dims(low)
     assert (bottom, top, strip) == (270, 250, 30) and height == low_h + 30
     frame = logo_frame(low)
-    assert frame is not None and 0 <= frame[:, 1].min() < frame[:, 1].max() <= strip
+    a = float(low["stitching.allowance_mm"])
+    assert frame is not None and a <= frame[:, 1].min() < frame[:, 1].max() <= a + strip
     pieces, warnings = finish(doc(square("skirt-front", 1200, ["hem", "seam", "seam", "seam"],
                                          [False] * 4)), low)  # fmt: skip
     hood = next(pc for pc in pieces if pc.name == "vent-hood")
-    assert shapely.Polygon(hood.cut).is_valid and np.ptp(hood.cut[:, 1]) == height
+    a = float(low["stitching.allowance_mm"])
+    assert shapely.Polygon(hood.cut).is_valid and np.ptp(hood.cut[:, 1]) == height + 2 * a
     # a piece too low for the full opening: a lower opening, the same hood, the logo in its ring
     d = doc(square("skirt-front", 1200, ["hem", "seam", "seam", "seam"], [False] * 4))
     d["panels"][0]["outline_mm"] = [[0, 0], [1200, 0], [1200, 240], [0, 240]]
@@ -809,9 +838,9 @@ def test_the_hood_follows_its_parameters_and_a_low_vent() -> None:
     (rect,) = side.openings
     assert np.ptp(rect[:, 1]) < float(p["features.vent_height_mm"])
     hood = next(pc for pc in pieces if pc.name == "vent-hood")
-    assert np.ptp(hood.cut[:, 1]) == 250
-    on_cover = logo_on_cover(rect, p)
     a = float(p["stitching.allowance_mm"])
+    assert np.ptp(hood.cut[:, 1]) == 250 + 2 * a
+    on_cover = logo_on_cover(rect, p)
     assert on_cover is not None
     assert rect[:, 1].min() - a <= on_cover[:, 1].min() < on_cover[:, 1].max() < rect[:, 1].mean()
 
