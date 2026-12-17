@@ -7164,3 +7164,43 @@ live. Sew-in labels next to a zipper or a vent moved a few cm more with the wide
 **Tests.** test_finish.py (the T1 hood with the workshop's allowance: 33 x 31 cut, the sewn
 trapezoid inside, membrane 31 x 28; parameters and a low vent), test_connect.py (pinned export
 hashes), test_quote.py (the float-edge case kept at its 15 mm).
+
+## ADR-187 — Sparrow nests the fabric on the roll, and writes the marker (17 Dec 2026)
+
+**Context.** Wahab's BOMs (ADR-186) give each cover's metres "after nesting with our software
+in Indonesia"; our true-shape estimate (ADR-166: a 1 cm raster, 15 degree turns, a greedy rule)
+was 0.1-1.5 m off them. Owner, 17 Dec 2026: "onze interne nesting tool moet beter kunnen", look
+for a ready-made solution; then "ja doe maar" to building it in. Found: Sparrow (Gardeyn,
+Vanden Berghe, Wauters, KU Leuven, 2025, arXiv 2509.13329; MIT), the state of the art for 2D
+irregular strip packing, with a Python wrapper, spyrrow (MIT, PyPI). Alternatives: Deepnest /
+SVGnest (desktop, sheet cutting, dated), hosted APIs (SmartCut, Alma Powernest: paid, our
+patterns leave the server), textile CAD (Optitex, Lectra: commercial).
+
+**Decision.**
+- `nest.engine: sparrow` (default; `raster` keeps ADR-166's rule). spyrrow==0.10.0 in the
+  engine's dependencies. One thread, seed 1 and an evaluation budget (`nest.evaluations`
+  6,000,000, about 15 s a cover; `nest.seconds` 120 a limit): the same nest on every run and
+  machine, as the cache key (ADR-166) promises. `nest.angle_step_deg` 0: any turn (the fabric
+  has no direction); the raster rule then turns in 15 degree steps.
+- The raster rule runs beside it and the shorter wins: Sparrow can keep two near-equal panels
+  of just under half the roll's width end to end (1468 mm where side by side is 1000), which
+  the rule's narrowest turn finds. A piece wider than the roll in every turn: raster only, as
+  before (it warns). The result records `engine` (and `sparrow_mm` when the rule won).
+- The marker: a Sparrow nest keeps each copy's place (`placed`: name, rotation, x, y over its
+  finished.json `cut_mm`) and writes <key>.svg and <key>.dxf beside its result in
+  <data>/nest-cache (DXF: CUT the outlines, ROLL the roll's edges, PEN the names; mm, x along
+  the roll). `FORMAT` 2: every cover is nested again on the first run.
+- Unchanged: the costing reads `length_mm` only when the price set's `cost.fabric_nested` is on
+  (ADR-166); nest_fill.py (housekeeping, 4 workers, niced) fills the cache. The marker is not yet
+  in the studio (a download beside cut.dxf, gated as it, is the next step).
+
+**Measured** (the five BOM covers with ADR-186's allowances, out/allowances; metres at 147 cm):
+D5 7.77 (raster 8.56, Wahab 8.70), S3 10.17 (10.22, 8.53), D7 5.48 (5.60, 4.71; 4.51 on the full
+150 cm), S45 2.87 (3.21, 3.02), S43 7.38 (8.62, 9.07). No overlap, every piece inside the roll
+(checked on the placements). 18-33 s a cover with the raster rule beside it: the first full run
+of about 460 covers is near 50 minutes on 4 workers.
+
+**Tests.** engine/tests/test_nest.py: side by side (the raster rule winning, Sparrow's
+`sparrow_mm` kept), a quarter-disc pair shorter than end to end, the same nest twice, a piece
+too wide for the roll falling back, the marker's pieces inside the roll without overlap and its
+DXF's CUT outlines; the cache and costing tests as before.
