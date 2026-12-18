@@ -10,11 +10,11 @@ and machine. A cover with a piece wider than the roll in every turn, or `nest.en
 is nested by the raster rule below.
 
 Raster: pieces are rasterised on a grid of `nest.cell_mm` (grown by half of
-`nest.gap_mm` on every side), turned in steps of `nest.angle_step_deg` (the fabric has no
-direction) and placed one by one: where the roll ends nearest, or at the first place along the
-roll in the piece's turn narrowest across it. A few piece orders are tried (`nest.orders`), each
-with both rules, and the shortest roll wins. Pieces cut from another material
-(`nest.other_material`, the vent's membrane is sling) are left out.
+`nest.gap_mm` on every side), turned in steps of `nest.angle_step_deg` from the piece's grain
+(`nest.long_side_along`, ADR-191) and placed one by one: where the roll ends nearest, or at
+the first place along the roll in the piece's turn narrowest across it. A few piece orders are
+tried (`nest.orders`), each with both rules, and the shortest roll wins. Pieces cut from
+another material (`nest.other_material`, the vent's membrane is sling) are left out.
 
 The result is kept in <data>/nest-cache/<key>.json, the key a hash of the pieces' outlines and the
 nest settings: a cover whose pieces did not change keeps its result, a changed cover gets a new
@@ -47,6 +47,7 @@ CACHE_DIR = "nest-cache"  # in the data folder, beside models/
 FORMAT = 2  # 2: Sparrow, the placements kept (ADR-187)
 MM_PER_M = 1000.0  # param-ok: units
 FULL_TURN_DEG = 360  # param-ok: geometry
+QUARTER_TURN_DEG = 90.0  # param-ok: geometry
 HIT = 0.5  # param-ok: an overlap count from the FFT is an integer, rounded at the half
 RASTER_STEP_DEG = 15  # param-ok: the raster rule's turns when any turn is allowed
 MARKER_TEXT_MM = 40.0  # param-ok: the piece names' height on the marker
@@ -61,6 +62,7 @@ def settings(params: EffectiveParams) -> dict[str, Any]:
         "cell_mm": float(params["nest.cell_mm"]),  # type: ignore[arg-type]
         "gap_mm": float(params["nest.gap_mm"]),  # type: ignore[arg-type]
         "angle_step_deg": int(params["nest.angle_step_deg"]),  # type: ignore[call-overload]
+        "long_side_along": bool(params["nest.long_side_along"]),
         "orders": int(params["nest.orders"]),  # type: ignore[call-overload]
         "engine": str(params["nest.engine"]),
         "evaluations": int(params["nest.evaluations"]),  # type: ignore[call-overload]
@@ -150,6 +152,19 @@ def _angles(cfg: dict[str, Any]) -> list[float] | None:
     return None if step <= 0 else [float(a) for a in range(0, FULL_TURN_DEG, step)]
 
 
+def _piece_angles(ring: Array, cfg: dict[str, Any]) -> list[float] | None:
+    """A piece's allowed turns: `angle_step_deg` from its grain turn. With `long_side_along`
+    (ADR-191) the grain runs along the piece's long side, as the workshop lists every piece
+    (length along the roll x width across it): a piece standing upright starts a quarter turn
+    round, so 180 degree steps keep its long side along the roll."""
+    angles = _angles(cfg)
+    if angles is None or not cfg.get("long_side_along"):
+        return angles
+    span = np.ptp(np.asarray(ring, dtype=np.float64), axis=0)
+    base = QUARTER_TURN_DEG if span[1] > span[0] else 0.0
+    return [float((base + a) % FULL_TURN_DEG) for a in angles]
+
+
 def nest(pieces: list[tuple[str, Array, int]], cfg: dict[str, Any]) -> dict[str, Any]:
     """Nest the pieces on the roll: Sparrow (ADR-187) unless `engine` is raster or a piece is
     wider than the roll in every turn. The raster rule runs as well and the shorter wins:
@@ -158,18 +173,16 @@ def nest(pieces: list[tuple[str, Array, int]], cfg: dict[str, Any]) -> dict[str,
     narrowest turn finds it; on a real cover Sparrow is shorter."""
     raster = {**_raster(pieces, cfg), "engine": "raster"}
     if cfg.get("engine", "raster") == "sparrow" and pieces:
-        angles = _angles(cfg)
-        if all(_narrowest(ring, angles) <= cfg["usable_mm"] for _, ring, _ in pieces):
-            sparrow = _sparrow(pieces, cfg, angles)
+        if all(_narrowest(ring, _piece_angles(ring, cfg)) <= cfg["usable_mm"]
+               for _, ring, _ in pieces):  # fmt: skip
+            sparrow = _sparrow(pieces, cfg)
             if sparrow["length_mm"] <= raster["length_mm"]:
                 return sparrow
             return {**raster, "sparrow_mm": sparrow["length_mm"]}
     return raster
 
 
-def _sparrow(
-    pieces: list[tuple[str, Array, int]], cfg: dict[str, Any], angles: list[float] | None
-) -> dict[str, Any]:
+def _sparrow(pieces: list[tuple[str, Array, int]], cfg: dict[str, Any]) -> dict[str, Any]:
     import spyrrow
 
     items = []
@@ -177,7 +190,7 @@ def _sparrow(
         # a ring closed by repeating its first point: spyrrow closes it itself
         pts = ring[:-1] if len(ring) > 1 and np.allclose(ring[0], ring[-1]) else ring
         item = spyrrow.Item(name, [(float(x), float(y)) for x, y in pts], demand=qty,
-                            allowed_orientations=angles)  # fmt: skip
+                            allowed_orientations=_piece_angles(ring, cfg))  # fmt: skip
         items.append(item)
     config = spyrrow.StripPackingConfig(
         total_computation_time=max(int(cfg["seconds"]), 1),
@@ -278,18 +291,20 @@ def _raster(pieces: list[tuple[str, Array, int]], cfg: dict[str, Any]) -> dict[s
     """Nest the pieces on the roll; the shortest of `orders` piece orders."""
     cell, usable = cfg["cell_mm"], cfg["usable_mm"]
     rows = int(usable // cell)
-    angles = range(0, FULL_TURN_DEG, int(cfg["angle_step_deg"]) or RASTER_STEP_DEG)
-    copies: list[tuple[str, Polygon]] = []
+    copies: list[tuple[str, Polygon, list[float]]] = []
     for name, ring, qty in pieces:
         poly = Polygon(ring).buffer(0)
-        copies += [(name, poly)] * qty
+        turns = _piece_angles(ring, cfg) or [
+            float(a) for a in range(0, FULL_TURN_DEG, RASTER_STEP_DEG)
+        ]
+        copies += [(name, poly, turns)] * qty
     if not copies:
         return {"length_mm": 0.0, "area_m2": 0.0, "efficiency": 0.0, "pieces": 0, "too_wide": 0}
     masks: dict[int, list[NDArray[np.bool_]]] = {}
     too_wide = 0
-    for i, (_, p) in enumerate(copies):
+    for i, (_, p, turns) in enumerate(copies):
         turned = [
-            _mask(affinity.rotate(p, a, origin="centroid"), cell, cfg["gap_mm"] / 2) for a in angles
+            _mask(affinity.rotate(p, a, origin="centroid"), cell, cfg["gap_mm"] / 2) for a in turns
         ]
         fits = [m for m in turned if m.shape[0] <= rows]
         if not fits:

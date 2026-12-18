@@ -447,10 +447,13 @@ nest:                            # the costing's fabric length, nested on the pi
                                  # nesting tool moet beter kunnen"): the state of the art, MIT; raster: the
                                  # first estimate (ADR-166), also for a piece wider than the roll in every turn
   evaluations: 6000000           # Sparrow's budget per cover (one thread, fixed seed: the same nest every
-                                 # run): about 15 s; D5 7.59 m, S43 7.26 m (ADR-187, ADR-191)
+                                 # run): about 15 s (ADR-187, ADR-191)
   seconds: 120                   # Sparrow's time limit per cover, should the budget take longer
-  angle_step_deg: 90             # pieces are turned in these steps: 90, with the fabric's grain (Wahab,
-                                 # 18 Dec 2026; ADR-191); 0: any turn (the raster rule then 15 degree steps)
+  angle_step_deg: 180            # pieces are turned in these steps from their grain: 180, only end for end
+                                 # (Wahab, 18 Dec 2026: "180 degree"; ADR-191); 0: any turn (the raster
+                                 # rule then 15 degree steps)
+  long_side_along: true          # the grain runs along each piece's long side, laid along the roll (the
+                                 # workshop's BOMs: length x width); false: as the piece is drawn
   orders: 5                      # raster: piece orders tried (largest, longest, then shuffled); the shortest wins
   other_material: "vent-membrane"  # pieces cut from another material (the vent membrane is sling),
                                  # comma separated name prefixes; not on the fabric roll

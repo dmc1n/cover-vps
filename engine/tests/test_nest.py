@@ -38,7 +38,7 @@ FAST = {"evaluations": 200000}  # a small budget: the tests' pieces are few
 
 
 def test_two_pieces_narrower_than_half_the_roll_lie_side_by_side() -> None:
-    cfg = {**nest.settings(PARAMS), **FAST}
+    cfg = {**nest.settings(PARAMS), **FAST, "angle_step_deg": 0}  # any turn (ADR-187)
     assert cfg["engine"] == "sparrow"
     a = cfg["usable_mm"] / 2 - 4 * cfg["cell_mm"]
     out = nest.nest([("panel", np.array(_rect(a, 1000.0)), 2)], cfg)
@@ -54,6 +54,23 @@ def test_the_raster_rule_lays_them_side_by_side_too() -> None:
     out = nest.nest([("panel", np.array(_rect(a, 1000.0)), 2)], cfg)
     assert out["engine"] == "raster" and out["pieces"] == 2 and out["too_wide"] == 0
     assert out["length_mm"] == pytest.approx(1000.0, abs=2 * cfg["cell_mm"] + cfg["gap_mm"])
+
+
+def test_a_piece_keeps_its_grain_long_side_along_the_roll_turned_only_end_for_end() -> None:
+    """ADR-191 (Wahab, 18 Dec 2026): a piece turns 180 degrees only, its long side (the grain,
+    as the workshop lists it) along the roll; one drawn upright, taller than the roll is wide,
+    starts a quarter turn round."""
+    cfg = {**nest.settings(PARAMS), **FAST}
+    assert cfg["angle_step_deg"] == 180 and cfg["long_side_along"]
+    tall = np.array(_rect(1000.0, cfg["usable_mm"] + 250.0))
+    assert nest._piece_angles(tall, cfg) == [90.0, 270.0]
+    assert nest._piece_angles(np.array(_rect(2000.0, 500.0)), cfg) == [0.0, 180.0]
+    out = nest.nest([("top", tall, 1)], cfg)
+    assert out["engine"] == "sparrow" and out["too_wide"] == 0
+    assert out["length_mm"] == pytest.approx(cfg["usable_mm"] + 250.0, abs=1.0)
+    assert all(round(p["rotation_deg"]) % 360 in (90, 270) for p in out["placed"])
+    raster = nest.nest([("top", tall, 1)], {**cfg, "engine": "raster"})
+    assert raster["too_wide"] == 0
 
 
 def test_a_curved_piece_nests_shorter_than_its_rectangle() -> None:

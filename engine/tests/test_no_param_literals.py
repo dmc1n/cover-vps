@@ -58,13 +58,15 @@ def test_engine_has_no_default_literals() -> None:
     # app only, never by the engine; their round numbers (600, 1000, 14) would otherwise flag
     # every unrelated 600, 1000 or 14 here; the regression check's job count and sample size
     # (ADR-161) are read by scripts/regression_check.py only, never by the engine; the nightly
-    # re-check's limits (ADR-160) by scripts/nightly_check.py and the watchdog only
+    # re-check's limits (ADR-160) by scripts/nightly_check.py and the watchdog only; the nest's
+    # turn step (180, ADR-191) is a half turn, which geometry code everywhere writes as 180
     web_only = (
         "limits.agent_",
         "limits.embed_",
         "regression.jobs",
         "regression.sample",
         "nightly.",
+        "nest.angle_step_deg",
     )
     for value in list(defaults):
         defaults[value] = [k for k in defaults[value] if not k.startswith(web_only)]
