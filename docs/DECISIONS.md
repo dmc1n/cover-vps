@@ -7286,3 +7286,20 @@ the Desk approves again (ADR-147).
 (the built box: label in the back seam 10 cm up, manual 10 cm above; ADR-184's front rule kept
 with its parameters), test_connect (hashes after the round logo), test_company_parameters.
 
+
+## ADR-191 — Nest on 150 cm, pieces turned in 90 degree steps (Wahab, 18 Dec 2026)
+
+**Context.** Wahab answered the nesting questions (18 Dec 2026): the effective width he nests
+on is 150 cm; S3's 8.53 m on 150 was a BOM mistake (a piece left out); he has no nesting
+software, his metres are Excel sums from our pictures (so no DXF exchange); one cover per
+marker; pieces turn only by 90 degrees, with the fabric's grain; he leaves 1.5 cm between
+pieces "even though the cutting machine uses a common cut line"; the 9 cm hem includes the
+drawcord channel, folded once (as ADR-186 has it). Rick: "doe maar".
+
+**Decision.** `nest.width_mm` 1500 (was 1470, ADR-168) and `nest.angle_step_deg` 90 (was 0,
+any turn). `nest.gap_mm` stays 0: the machine cuts shared lines, and with 0 the S46 matched
+the table's own nest to 6 mm (ADR-168); Wahab's 1.5 cm is a margin in his estimate.
+Sparrow on the live pieces (one cover per marker; Wahab's Excel in brackets): D5 7.59 m
+(8.70), S3 10.17 (8.53, short a piece), D7 4.52 (4.71), S45 2.89 (3.02), S43 7.26 (9.07).
+With 1.5 cm gaps they would be 7.98 / 10.26 / 5.54 / 3.17 / 7.60. The nest-cache key holds the
+settings, so every cover is nested again (nest_fill, nightly or by hand).

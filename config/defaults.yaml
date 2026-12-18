@@ -440,16 +440,17 @@ nest:                            # the costing's fabric length, nested on the pi
   cell_mm: 10                    # raster of the estimate: finer is closer and slower
   gap_mm: 0                      # space between pieces: none, the machine cuts shared lines (its nest of
                                  # one S46, 3 Dec 2026: 4656 mm, ours of the same pieces 4650; ADR-168)
-  width_mm: 1470                 # the width the cutting table nests on (its S46 nest, 3 Dec 2026); 0: the
-                                 # roll's usable_width_mm (which also limits a piece's width, rule 5)
+  width_mm: 1500                 # the width the workshop nests on (Wahab, 18 Dec 2026: 150 cm; ADR-191,
+                                 # was 1470 from the S46 nest); 0: the roll's usable_width_mm (which also
+                                 # limits a piece's width, rule 5)
   engine: sparrow                # sparrow | raster   Sparrow (ADR-187, owner 17 Dec 2026: "onze interne
                                  # nesting tool moet beter kunnen"): the state of the art, MIT; raster: the
                                  # first estimate (ADR-166), also for a piece wider than the roll in every turn
   evaluations: 6000000           # Sparrow's budget per cover (one thread, fixed seed: the same nest every
-                                 # run): about 15 s; D5 7.77 m, S43 7.38 m (ADR-187)
+                                 # run): about 15 s; D5 7.59 m, S43 7.26 m (ADR-187, ADR-191)
   seconds: 120                   # Sparrow's time limit per cover, should the budget take longer
-  angle_step_deg: 0              # pieces are turned in these steps; 0: any turn (the fabric has no
-                                 # direction; the raster rule then turns in 15 degree steps)
+  angle_step_deg: 90             # pieces are turned in these steps: 90, with the fabric's grain (Wahab,
+                                 # 18 Dec 2026; ADR-191); 0: any turn (the raster rule then 15 degree steps)
   orders: 5                      # raster: piece orders tried (largest, longest, then shuffled); the shortest wins
   other_material: "vent-membrane"  # pieces cut from another material (the vent membrane is sling),
                                  # comma separated name prefixes; not on the fabric roll
